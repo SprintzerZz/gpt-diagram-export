@@ -1,10 +1,10 @@
 <div align="center">
 
-# SVG to PNG · Local Chrome Extension
+# gpt-diagram-export · Local Chrome Extension
 
 [中文](./README.md) | **English**
 
-Convert SVG charts on ChatGPT into crisp raster images or standalone vectors right inside your browser — supporting universal clipboard copy and local file download with **zero network requests and no model calls**.
+Convert **SVG charts, HTML/CSS hierarchy cards, Canvas charts, and Iframe visual widgets** on ChatGPT into crisp raster images or standalone vectors right inside your browser — supporting universal clipboard copy and local file download with **zero network requests and no model calls**.
 
 </div>
 
@@ -15,9 +15,9 @@ Convert SVG charts on ChatGPT into crisp raster images or standalone vectors rig
 - **100% Local Processing**: Runs entirely in the browser via DOM, Canvas, and Clipboard APIs. Nothing is uploaded and no extra model context is consumed.
 - **Multi-Format Copy & Export (PNG by Default)**: Export or copy as **PNG** (default), **JPG**, **WebP**, standalone **SVG**, or **Base64 Data URL** — ready for docs, notes, chat apps, slides, design tools, and code editors.
 - **Hi-DPI Vector Rasterization (1×–4×)**: Preserves or synthesizes `viewBox` and rasterizes vectors directly at target resolution without blurring or cropping.
-- **Deep Compatibility with Complex SVGs**: Handles CSS custom properties, Mermaid `<foreignObject>` HTML labels, `<defs>/<symbol>/<use>` fill inheritance, external referenced symbols, `context-stroke` arrowheads, and CSS `transform`.
+- **Universal Diagram Compatibility**: Supports inline **SVG** (CSS variables, Mermaid `<foreignObject>`, `<defs>/<symbol>/<use>` inheritance, `context-stroke` arrows, CSS `transform`), **HTML/CSS hierarchy & flow cards**, **`<canvas>` charts**, and **`<iframe>` visual widgets** (DOM vector rendering for same-origin/`srcdoc` iframes, plus local visible-tab crop capture for cross-origin sandboxed iframes).
 - **WYSIWYG Live Preview**: Instant checkerboard thumbnail preview with source → output pixel readout and automatic Light / Dark theme matching (no more invisible white text on white backgrounds).
-- **Refined Floating UX**: Manual click-to-pick with dimension badges, one-click auto-locate (cycle across all charts on the page), customizable background (`White` / `Dark` / `Transparent`) and padding (`0` / `16px` / `32px`), draggable header, and collapsible floating pill.
+- **Refined Floating UX**: Smart card snapping with **`↑` / `↓` arrow keys to expand or narrow container scope while hovering**, one-click auto-locate (cycle across all diagrams on the page), customizable background (`White` / `Dark` / `Transparent`) and padding (`0` / `16px` / `32px`), draggable header, and collapsible floating pill.
 
 ---
 
@@ -60,7 +60,7 @@ Convert SVG charts on ChatGPT into crisp raster images or standalone vectors rig
 
 ## Usage
 
-1. **Pick a Chart**: Click **Pick Chart** (`选择页面图表`) and click any SVG chart on the page (`Esc` to cancel), or click the **Sparkle button** to auto-locate the latest chart (click again to cycle through all charts).
+1. **Pick a Diagram**: Click **Pick Chart** (`选择页面图表`) and click any SVG, HTML diagram card, Canvas, or Iframe on the page (press `↑` / `↓` while hovering to expand/narrow the container scope; `Esc` to cancel), or click the **Sparkle button** to auto-locate the latest diagram (click again to cycle through all diagrams).
 2. **Customize Output**: Inspect the live preview and adjust **Format**, **Scale (1×–4×)**, **Background (White / Dark / Transparent)**, and **Padding (0 / 16px / 32px)**.
 3. **Copy or Download**: Click **Copy** to paste with `Ctrl+V` / `Cmd+V` into any app, or click **Download** to save locally.
 4. **Move & Collapse**: Drag the header to reposition the panel; click `−` or the browser toolbar icon to collapse/expand into a compact pill.
@@ -88,5 +88,5 @@ Convert SVG charts on ChatGPT into crisp raster images or standalone vectors rig
 
 ## Privacy & Limitations
 
-- **Privacy First**: Only requests the `clipboardWrite` permission. Zero external API calls, analytics, or remote requests; preferences are stored locally in `localStorage`.
-- **Known Limitations**: Works on accessible inline SVGs and same-origin / CORS-enabled SVG `<img>` elements. Cross-origin iframes, closed Shadow DOMs, and CORS-blocked external images remain restricted by browser security policies.
+- **Privacy First**: Only requests `clipboardWrite` and ChatGPT-scoped host permissions (solely for local visible-tab cropping of cross-origin sandboxed iframes). Zero external API calls, analytics, or remote requests; preferences are stored locally in `localStorage`.
+- **Known Limitations**: Works on inline SVGs, HTML/CSS diagram cards, `<canvas>` charts, and `<iframe>` widgets. For cross-origin sandboxed iframes taller than the viewport, only the visible portion can be captured — zoom out (`Ctrl + -`) if needed to fit the entire diagram in view.

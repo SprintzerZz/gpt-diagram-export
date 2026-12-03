@@ -32,8 +32,8 @@
   <!-- Top Input Node -->
   <g filter="url(#cardShadow)">
     <rect x="135" y="34" width="450" height="76" rx="14" fill="url(#blueGrad)" stroke="#5b84cf" stroke-width="1.8"/>
-    <text x="360" y="67" text-anchor="middle" class="font-sans title-blue">ChatGPT 网页 SVG 图表</text>
-    <text x="360" y="92" text-anchor="middle" class="font-sans sub-blue">支持内联 SVG · Mermaid foreignObject · SVG &lt;img&gt;</text>
+    <text x="360" y="67" text-anchor="middle" class="font-sans title-blue">ChatGPT 网页图表</text>
+    <text x="360" y="92" text-anchor="middle" class="font-sans sub-blue">SVG · Mermaid · HTML 层级卡片 · Canvas · Iframe</text>
   </g>
 
   <!-- Arrow from Input to Local Container -->
@@ -53,7 +53,7 @@
     <rect x="88" y="210" width="544" height="56" rx="12" fill="url(#mintGrad)" stroke="#88c2b0" stroke-width="1.5"/>
     <circle cx="118" cy="238" r="12" fill="#2b9b7d"/>
     <text x="118" y="242.5" text-anchor="middle" class="font-sans step-num">1</text>
-    <text x="372" y="244" text-anchor="middle" class="font-sans step-title">提取 SVG DOM 元素、计算样式与外部符号</text>
+    <text x="372" y="244" text-anchor="middle" class="font-sans step-title">提取 SVG / HTML 卡片 DOM、计算样式与外部符号</text>
   </g>
 
   <!-- Step 2 -->

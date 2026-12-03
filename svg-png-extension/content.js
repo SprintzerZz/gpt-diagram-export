@@ -25,14 +25,16 @@
   ];
 
   const HTML_STYLE_PROPS = [
-    'color', 'background-color', 'background-image',
+    'color', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'background-clip',
     'font-family', 'font-size', 'font-weight', 'font-style',
     'line-height', 'letter-spacing', 'word-spacing',
     'text-align', 'text-decoration', 'text-transform',
     'white-space', 'word-break', 'overflow-wrap',
-    'display', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'align-content',
+    'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index',
+    'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis',
+    'align-items', 'align-self', 'align-content', 'justify-content', 'justify-items', 'justify-self', 'place-items',
     'gap', 'row-gap', 'column-gap',
-    'grid-template-columns', 'grid-template-rows',
+    'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row', 'grid-auto-flow', 'grid-auto-columns', 'grid-auto-rows',
     'box-sizing',
     'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
     'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
@@ -40,10 +42,17 @@
     'border-right-width', 'border-right-style', 'border-right-color',
     'border-bottom-width', 'border-bottom-style', 'border-bottom-color',
     'border-left-width', 'border-left-style', 'border-left-color',
-    'border-radius',
+    'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
+    'border-collapse', 'border-spacing', 'outline',
     'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
-    'overflow', 'opacity', 'visibility', 'vertical-align', 'box-shadow'
+    'overflow', 'overflow-x', 'overflow-y',
+    'list-style-type', 'list-style-position',
+    'opacity', 'visibility', 'vertical-align', 'box-shadow'
   ];
+
+  const FREEZING_SIZE_PROPS = new Set([
+    'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'grid-template-rows'
+  ]);
 
   const BG_COLORS = {
     white: '#ffffff',
@@ -164,6 +173,7 @@
     busy: false,
     target: null,
     hovered: null,
+    hoverStack: [],
     autoIndex: -1,
     previewUrl: null,
     previewSeq: 0
@@ -1065,24 +1075,135 @@
   setupDrag(headerEl, false);
   setupDrag(fabEl, true);
 
-  // --- SVG Candidate Discovery ---
+  // --- Universal Diagram Candidate Discovery (SVG, HTML Card, Canvas, Iframe) ---
+  function safeContains(parent, child) {
+    return parent instanceof Node && child instanceof Node && parent.contains(child);
+  }
+
+  function isInHost(node) {
+    return safeContains(host, node);
+  }
+
   function isSvgImgElement(node) {
     if (!(node instanceof HTMLImageElement)) return false;
     const src = node.currentSrc || node.src || '';
     return /(?:\.svg(?:[?#]|$)|^data:image\/svg\+xml)/i.test(src);
   }
 
+  function getAccessibleIframeDoc(iframe) {
+    try {
+      const doc = iframe.contentDocument;
+      if (doc && doc.body && doc.body.childElementCount > 0) return doc;
+    } catch {
+      // Cross-origin sandboxed iframe
+    }
+    return null;
+  }
+
+  function hasNonTransparentColor(colorStr) {
+    if (!colorStr || colorStr === 'transparent' || colorStr === 'rgba(0, 0, 0, 0)') return false;
+    const m = colorStr.match(/rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/);
+    return !m || parseFloat(m[1]) > 0.02;
+  }
+
+  function isStyledCardElement(el) {
+    if (!(el instanceof HTMLElement)) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'body' || tag === 'html' || tag === 'main' || tag === 'header' || tag === 'nav' || tag === 'footer') {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width < 120 || r.height < 60) return false;
+    if (r.width > window.innerWidth * 0.96 && r.height > 2600) return false;
+
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) return false;
+
+    if (tag === 'table' || tag === 'figure' || el.getAttribute('role') === 'img') return true;
+
+    const hasBorder =
+      (parseFloat(cs.borderTopWidth) >= 0.5 && cs.borderTopStyle !== 'none' && hasNonTransparentColor(cs.borderTopColor)) ||
+      (parseFloat(cs.borderLeftWidth) >= 0.5 && cs.borderLeftStyle !== 'none' && hasNonTransparentColor(cs.borderLeftColor));
+    const hasRadius = parseFloat(cs.borderTopLeftRadius) >= 6 || parseFloat(cs.borderBottomRightRadius) >= 6;
+    const hasBg = hasNonTransparentColor(cs.backgroundColor) || (cs.backgroundImage && cs.backgroundImage !== 'none');
+    const hasShadow = cs.boxShadow && cs.boxShadow !== 'none';
+
+    return hasBorder || (hasRadius && (hasBg || hasShadow)) || hasShadow;
+  }
+
+  function isStopBoundary(el) {
+    if (!el || el === document.body || el === document.documentElement) return true;
+    const tag = (el.tagName || '').toLowerCase();
+    if (tag === 'main' || tag === 'article' || tag === 'nav' || tag === 'aside') return true;
+    if (el.hasAttribute?.('data-message-author-role') || el.hasAttribute?.('data-testid') && /conversation-turn/i.test(el.getAttribute('data-testid'))) {
+      return true;
+    }
+    return false;
+  }
+
+  function findHtmlDiagramContainer(startEl) {
+    if (!(startEl instanceof Element) || isInHost(startEl)) return null;
+    let cur = startEl;
+    let bestCard = null;
+    let fallbackBlock = null;
+    let depth = 0;
+
+    while (cur && !isStopBoundary(cur) && depth < 18) {
+      if (cur instanceof HTMLElement && !isInHost(cur)) {
+        const r = cur.getBoundingClientRect();
+        if (r.width >= 120 && r.height >= 60 && r.width <= window.innerWidth * 0.94 && r.height <= 3000) {
+          if (isStyledCardElement(cur)) {
+            bestCard = cur;
+          } else if (!fallbackBlock && cur.children.length >= 2 && r.width >= 200 && r.height >= 90) {
+            fallbackBlock = cur;
+          }
+        }
+      }
+      cur = cur.parentElement;
+      depth++;
+    }
+    return bestCard || fallbackBlock;
+  }
+
   function resolveSvgCandidate(node) {
-    if (!node || host.contains(node)) return null;
+    if (!(node instanceof Node) || isInHost(node)) return null;
     if (node instanceof SVGElement) {
       let rootSvg = node;
       while (rootSvg.ownerSVGElement) {
         rootSvg = rootSvg.ownerSVGElement;
       }
-      return host.contains(rootSvg) ? null : rootSvg;
+      if (isInHost(rootSvg)) return null;
+      const r = rootSvg.getBoundingClientRect();
+      // Ignore tiny inline icon/arrow SVGs (e.g. 14x14 down-arrow inside an HTML diagram card)
+      if (r.width < 36 && r.height < 36) return null;
+      return rootSvg;
     }
     if (isSvgImgElement(node)) {
+      const r = node.getBoundingClientRect();
+      if (r.width < 36 && r.height < 36) return null;
       return node;
+    }
+    if (node instanceof HTMLCanvasElement) {
+      const r = node.getBoundingClientRect();
+      if (r.width < 48 || r.height < 48) return null;
+      return node;
+    }
+    return null;
+  }
+
+  function findIframeAtPoint(x, y) {
+    const iframes = document.querySelectorAll('iframe');
+    for (let i = iframes.length - 1; i >= 0; i--) {
+      const fr = iframes[i];
+      if (isInHost(fr)) continue;
+      const r = fr.getBoundingClientRect();
+      if (r.width < 100 || r.height < 60) continue;
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+        const cs = getComputedStyle(fr);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05) {
+          return fr;
+        }
+      }
     }
     return null;
   }
@@ -1091,41 +1212,109 @@
     const path = e.composedPath ? e.composedPath() : [];
     for (const n of path) {
       if (n === host) return null;
+    }
+
+    // 1. Check iframes first (pointer-events: none is temporarily applied to iframes during pick mode)
+    const iframeHit = findIframeAtPoint(e.clientX, e.clientY);
+    if (iframeHit) return iframeHit;
+
+    // 2. Check standalone SVG / SVG <img> / <canvas>
+    for (const n of path) {
       const hit = resolveSvgCandidate(n);
       if (hit) return hit;
     }
     if (typeof document.elementsFromPoint === 'function') {
       const under = document.elementsFromPoint(e.clientX, e.clientY);
       for (const el of under) {
-        if (el === host || host.contains(el)) continue;
+        if (el === host || isInHost(el)) continue;
         const hit = resolveSvgCandidate(el);
         if (hit) return hit;
+      }
+    }
+
+    // 3. Fallback: detect HTML/CSS diagram card container (hierarchy diagrams, flow cards, tables)
+    for (const n of path) {
+      if (n instanceof Element && !isInHost(n)) {
+        const card = findHtmlDiagramContainer(n);
+        if (card) return card;
+        break;
       }
     }
     return null;
   }
 
+  function getTargetKindLabel(el) {
+    if (el instanceof SVGElement) return 'SVG';
+    if (el instanceof HTMLImageElement) return 'SVG IMG';
+    if (el instanceof HTMLCanvasElement) return 'Canvas';
+    if (el instanceof HTMLIFrameElement) return 'Iframe 图表';
+    return 'HTML 图表卡片';
+  }
+
   function findChartCandidates() {
     const list = [];
     const seen = new Set();
-    const nodes = document.querySelectorAll('svg, img');
-    for (const node of nodes) {
-      if (host.contains(node)) continue;
-      const cand = resolveSvgCandidate(node);
-      if (!cand || seen.has(cand)) continue;
-      seen.add(cand);
+
+    const addUnique = (cand) => {
+      if (!cand || seen.has(cand) || isInHost(cand)) return;
       const r = cand.getBoundingClientRect();
-      if (r.width < 48 || r.height < 48) continue;
+      if (r.width < 48 || r.height < 48) return;
       const cs = getComputedStyle(cand);
-      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) continue;
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) return;
+      seen.add(cand);
       list.push(cand);
+    };
+
+    // 1. SVGs, SVG imgs, Canvases, and diagram Iframes
+    document.querySelectorAll('svg, img, canvas, iframe').forEach((node) => {
+      if (isInHost(node)) return;
+      if (node instanceof HTMLIFrameElement) {
+        const r = node.getBoundingClientRect();
+        if (r.width >= 140 && r.height >= 90) addUnique(node);
+        return;
+      }
+      addUnique(resolveSvgCandidate(node));
+    });
+
+    // 2. HTML/CSS diagram cards (bordered/rounded containers with structured sub-cards)
+    const htmlCandidates = [];
+    document.querySelectorAll('div, section, figure, table').forEach((el) => {
+      if (isInHost(el) || seen.has(el)) return;
+      if (!isStyledCardElement(el)) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 220 || r.height < 120 || r.width > window.innerWidth * 0.94 || r.height > 2800) return;
+      const isTableOrFigure = el.tagName === 'TABLE' || el.tagName === 'FIGURE';
+      // Require structured diagram cues for generic divs so normal prose blocks are not falsely matched
+      if (!isTableOrFigure) {
+        const nestedCards = el.querySelectorAll('div, section').length;
+        if (nestedCards < 3) return;
+        const text = (el.textContent || '').trim();
+        if (!text) return;
+        const hasDiagramCue =
+          el.querySelector('svg') !== null ||
+          /[↓↑→←➜➔▼▲]/.test(text) ||
+          el.querySelectorAll('[style*="border"], [style*="grid"], [style*="flex"]').length >= 2 ||
+          Array.from(el.children).filter((c) => isStyledCardElement(c)).length >= 2;
+        if (!hasDiagramCue) return;
+      }
+      htmlCandidates.push(el);
+    });
+
+    // Keep only outermost HTML diagram cards (avoid adding nested child boxes separately)
+    for (const card of htmlCandidates) {
+      const hasOuterInList = htmlCandidates.some((other) => other !== card && safeContains(other, card));
+      const alreadyContainsFound = list.some((existing) => safeContains(card, existing) || safeContains(existing, card));
+      if (!hasOuterInList && !alreadyContainsFound) {
+        addUnique(card);
+      }
     }
+
     // Reverse order so the newest chart at the bottom of the chat comes first
     return list.reverse();
   }
 
   // --- Highlight Overlay ---
-  function showHighlight(el, { flash = false, labelPrefix = null } = {}) {
+  function showHighlight(el, { flash = false, labelPrefix = null, showScopeHint = false } = {}) {
     clearTimeout(flashTimer);
     if (!el || !el.isConnected) {
       outlineEl.style.display = 'none';
@@ -1145,9 +1334,10 @@
       width: r.width + 'px',
       height: r.height + 'px'
     });
-    const kind = el instanceof SVGElement ? 'SVG' : 'SVG IMG';
+    const kind = getTargetKindLabel(el);
     const prefix = labelPrefix ? `${labelPrefix} · ` : '';
-    outlineBadgeEl.textContent = `${prefix}${kind} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
+    const hint = showScopeHint && !(el instanceof SVGElement) ? ' · ↑↓调范围' : '';
+    outlineBadgeEl.textContent = `${prefix}${kind} · ${Math.round(r.width)} × ${Math.round(r.height)}${hint}`;
     outlineBadgeEl.classList.toggle('inside', r.top < 30);
 
     if (flash) {
@@ -1166,7 +1356,9 @@
       if (!styleEl) {
         styleEl = document.createElement('style');
         styleEl.id = CURSOR_STYLE_ID;
-        styleEl.textContent = `*:not(#${HOST_ID}) { cursor: crosshair !important; }`;
+        styleEl.textContent =
+          `*:not(#${HOST_ID}) { cursor: crosshair !important; }\n` +
+          `iframe { pointer-events: none !important; }`;
         (document.head || document.documentElement).append(styleEl);
       }
     } else if (styleEl) {
@@ -1177,6 +1369,7 @@
   function setPicking(active) {
     state.picking = active;
     state.hovered = null;
+    state.hoverStack = [];
     pickBtn.classList.toggle('active', active);
     pickLabelEl.textContent = active ? '点击页面图表 (Esc 取消)' : '选择页面图表';
     updatePickCursor(active);
@@ -1262,7 +1455,7 @@
       if (!id || inlinedIds.has(id)) continue;
       if (clone.querySelector(`[id="${CSS.escape(id)}"]`)) continue;
       const externalRef = document.getElementById(id);
-      if (!externalRef || host.contains(externalRef)) continue;
+      if (!externalRef || isInHost(externalRef)) continue;
       if (!defsEl) {
         defsEl = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
         clone.insertBefore(defsEl, clone.firstChild);
@@ -1291,18 +1484,11 @@
       const cs = getComputedStyle(origNode);
 
       if (isHtmlInForeign) {
-        if (origNode.parentElement && origNode.parentElement.localName?.toLowerCase() === 'foreignobject') {
+        const isForeignRoot = Boolean(origNode.parentElement && origNode.parentElement.localName?.toLowerCase() === 'foreignobject');
+        if (isForeignRoot) {
           cloneNode.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
         }
-        for (const p of HTML_STYLE_PROPS) {
-          const v = cs.getPropertyValue(p);
-          if (v) cloneNode.style.setProperty(p, v);
-        }
-        if (cs.transform && cs.transform !== 'none') {
-          cloneNode.style.setProperty('transform', cs.transform);
-          const to = cs.getPropertyValue('transform-origin');
-          if (to) cloneNode.style.setProperty('transform-origin', to);
-        }
+        applyHtmlComputedStyles(origNode, cloneNode, cs, { isRoot: isForeignRoot, tag });
         continue;
       }
 
@@ -1397,6 +1583,252 @@
     return { cleanXml, hasForeignObject };
   }
 
+  // --- HTML Diagram Card -> Standalone SVG (<foreignObject>) Serializer ---
+  function shouldFreezeBoxSize(origNode, tag, isRoot = false) {
+    if (isRoot) return true;
+    if (tag === 'img' || tag === 'hr' || tag === 'video' || tag === 'svg' || tag === 'canvas') return true;
+    // Preserve explicit dimensions on empty decorative dividers / dots / spacers (e.g. 1px separator lines)
+    if (origNode.childElementCount === 0 && !(origNode.textContent || '').trim()) return true;
+    return false;
+  }
+
+  function applyHtmlComputedStyles(origNode, cloneNode, cs, { isRoot = false, tag = '' } = {}) {
+    const freezeSize = shouldFreezeBoxSize(origNode, tag, isRoot);
+    for (const p of HTML_STYLE_PROPS) {
+      if (!freezeSize && FREEZING_SIZE_PROPS.has(p)) {
+        // Keep author-authored percentage/explicit width on structural containers only;
+        // never freeze tight computed width/height on text nodes (avoids wrapping & overlap under fallback fonts).
+        if (origNode.style && origNode.childElementCount > 0 && (p === 'width' || p === 'max-width')) {
+          const inlineVal = origNode.style.getPropertyValue(p);
+          if (inlineVal) cloneNode.style.setProperty(p, inlineVal);
+        }
+        continue;
+      }
+      const v = cs.getPropertyValue(p);
+      if (v) cloneNode.style.setProperty(p, v);
+    }
+    if (cs.transform && cs.transform !== 'none') {
+      cloneNode.style.setProperty('transform', cs.transform);
+      const to = cs.getPropertyValue('transform-origin');
+      if (to) cloneNode.style.setProperty('transform-origin', to);
+    }
+  }
+
+  function materializePseudoElement(origNode, cloneNode, pseudo, win) {
+    const pcs = win.getComputedStyle(origNode, pseudo);
+    const content = pcs.getPropertyValue('content');
+    if (!content || content === 'none' || content === 'normal') return;
+    if (pcs.display === 'none' || pcs.visibility === 'hidden' || parseFloat(pcs.opacity) === 0) return;
+
+    const span = origNode.ownerDocument.createElement('span');
+    // Unquote simple CSS string content like "↓" or "→"
+    if (/^["'].*["']$/.test(content)) {
+      span.textContent = content.slice(1, -1).replace(/\\(["'\\])/g, '$1');
+    }
+    for (const p of HTML_STYLE_PROPS) {
+      if (p === 'width' || p === 'height') {
+        const val = pcs.getPropertyValue(p);
+        if (val && val !== 'auto') span.style.setProperty(p, val);
+        continue;
+      }
+      const v = pcs.getPropertyValue(p);
+      if (v) span.style.setProperty(p, v);
+    }
+    if (pseudo === '::before') {
+      cloneNode.insertBefore(span, cloneNode.firstChild);
+    } else {
+      cloneNode.appendChild(span);
+    }
+  }
+
+  function serializeHtmlElementToSvgXml(htmlEl, layout, win = window) {
+    const clone = htmlEl.cloneNode(true);
+    const origNodes = [htmlEl, ...htmlEl.querySelectorAll('*')];
+    const cloneNodes = [clone, ...clone.querySelectorAll('*')];
+
+    for (let i = 0; i < origNodes.length; i++) {
+      const origNode = origNodes[i];
+      const cloneNode = cloneNodes[i];
+      if (!cloneNode || !cloneNode.style) continue;
+
+      const tag = (origNode.localName || '').toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'iframe') {
+        continue;
+      }
+
+      const cs = win.getComputedStyle(origNode);
+
+      if (origNode instanceof SVGElement || origNode.namespaceURI === 'http://www.w3.org/2000/svg') {
+        if (tag === 'svg') {
+          cloneNode.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+          const sr = origNode.getBoundingClientRect();
+          if (sr.width > 0 && sr.height > 0) {
+            if (!cloneNode.hasAttribute('viewBox') && origNode.width?.baseVal?.value > 0 && origNode.height?.baseVal?.value > 0) {
+              cloneNode.setAttribute('viewBox', `0 0 ${origNode.width.baseVal.value} ${origNode.height.baseVal.value}`);
+            }
+            cloneNode.setAttribute('width', String(sr.width));
+            cloneNode.setAttribute('height', String(sr.height));
+            cloneNode.style.setProperty('width', sr.width + 'px');
+            cloneNode.style.setProperty('height', sr.height + 'px');
+          }
+        }
+        for (const p of SVG_STYLE_PROPS) {
+          let v = cs.getPropertyValue(p);
+          if (v) {
+            if (v.includes('url(')) v = normalizeSvgUrls(v);
+            cloneNode.style.setProperty(p, v);
+          }
+        }
+        continue;
+      }
+
+      if (tag === 'canvas' && origNode instanceof HTMLCanvasElement) {
+        try {
+          const dataUrl = origNode.toDataURL('image/png');
+          const imgEl = origNode.ownerDocument.createElement('img');
+          imgEl.src = dataUrl;
+          const cr = origNode.getBoundingClientRect();
+          imgEl.style.width = cr.width + 'px';
+          imgEl.style.height = cr.height + 'px';
+          imgEl.style.display = cs.display === 'inline' ? 'inline-block' : cs.display;
+          cloneNode.replaceWith(imgEl);
+        } catch {
+          // Ignore tainted embedded canvas
+        }
+        continue;
+      }
+
+      applyHtmlComputedStyles(origNode, cloneNode, cs, { isRoot: i === 0, tag });
+
+      if (i > 0) {
+        materializePseudoElement(origNode, cloneNode, '::before', win);
+        materializePseudoElement(origNode, cloneNode, '::after', win);
+      }
+    }
+
+    clone.querySelectorAll('script, style, noscript, iframe').forEach((n) => n.remove());
+
+    // Normalize root box inside foreignObject so margins, offsets, or transforms never shift the card
+    const cssW = Math.max(1, Math.ceil(layout.w));
+    const cssH = Math.max(1, Math.ceil(layout.h));
+    clone.style.setProperty('position', 'static');
+    clone.style.setProperty('top', 'auto');
+    clone.style.setProperty('right', 'auto');
+    clone.style.setProperty('bottom', 'auto');
+    clone.style.setProperty('left', 'auto');
+    clone.style.setProperty('margin', '0');
+    clone.style.setProperty('box-sizing', 'border-box');
+    clone.style.setProperty('width', cssW + 'px');
+    clone.style.setProperty('height', cssH + 'px');
+    clone.style.setProperty('max-width', 'none');
+    clone.style.setProperty('max-height', 'none');
+    clone.style.setProperty('transform', 'none');
+    clone.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+
+    const innerHtmlXml = new XMLSerializer().serializeToString(clone);
+    const svgXml =
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
+      `width="${layout.drawW}" height="${layout.drawH}" viewBox="0 0 ${cssW} ${cssH}">` +
+      `<foreignObject x="0" y="0" width="${cssW}" height="${cssH}">` +
+      `${innerHtmlXml}` +
+      `</foreignObject></svg>`;
+
+    return svgXml.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+  }
+
+  // --- Cross-Origin Iframe / Fallback Local Tab Compositor Capture ---
+  async function captureElementViaTabScreenshot(
+    el,
+    { bg = state.bg, padding = state.padding, scale = state.scale, mime = 'image/png', quality, allowScroll = true } = {}
+  ) {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+      throw new Error('该图表位于受跨域保护的独立框架中，请在 Chrome 扩展环境下使用');
+    }
+
+    let rect = el.getBoundingClientRect();
+    const isOffscreen = rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth;
+    if (isOffscreen && allowScroll) {
+      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      rect = el.getBoundingClientRect();
+    }
+
+    const visLeft = Math.max(0, rect.left);
+    const visTop = Math.max(0, rect.top);
+    const visRight = Math.min(window.innerWidth, rect.right);
+    const visBottom = Math.min(window.innerHeight, rect.bottom);
+    const visW = visRight - visLeft;
+    const visH = visBottom - visTop;
+
+    if (visW < 4 || visH < 4) {
+      throw new Error('请将图表滚动到浏览器可视区域内后再试');
+    }
+
+    const prevVis = host.style.visibility;
+    host.style.visibility = 'hidden';
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    let resp;
+    try {
+      resp = await chrome.runtime.sendMessage({ type: 'CAPTURE_VISIBLE_TAB' });
+    } finally {
+      host.style.visibility = prevVis;
+    }
+
+    if (!resp || !resp.ok || !resp.dataUrl) {
+      throw new Error(resp?.error || '无法捕获跨域框架画面，请刷新扩展后重试');
+    }
+
+    const shotImg = new Image();
+    shotImg.decoding = 'async';
+    shotImg.src = resp.dataUrl;
+    await shotImg.decode();
+
+    const dprX = shotImg.naturalWidth / Math.max(1, window.innerWidth);
+    const dprY = shotImg.naturalHeight / Math.max(1, window.innerHeight);
+    const sx = Math.round(visLeft * dprX);
+    const sy = Math.round(visTop * dprY);
+    const sw = Math.max(1, Math.round(visW * dprX));
+    const sh = Math.max(1, Math.round(visH * dprY));
+
+    const drawW = Math.max(1, Math.round(visW * Math.max(dprX, scale)));
+    const drawH = Math.max(1, Math.round(visH * Math.max(dprY, scale)));
+    const padPx = Math.max(0, Math.round(padding * scale));
+    const canvasW = drawW + padPx * 2;
+    const canvasH = drawH + padPx * 2;
+
+    if (canvasW * canvasH > MAX_CANVAS_PIXELS || Math.max(canvasW, canvasH) > MAX_CANVAS_EDGE) {
+      throw new Error(`输出尺寸 (${canvasW}×${canvasH}) 超出上限，请降低倍率或留白`);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('无法创建画布上下文，请尝试降低倍率');
+
+    const bgColor = resolveBgColor(bg, mime);
+    if (bgColor) {
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, canvasW, canvasH);
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(shotImg, sx, sy, sw, sh, padPx, padPx, drawW, drawH);
+
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve({ blob, layout: { canvasW, canvasH } });
+          else reject(new Error(`${mime} 编码失败`));
+        },
+        mime,
+        quality
+      );
+    });
+  }
+
   function resolveBgColor(bg, mime) {
     const color = BG_COLORS[bg] ?? null;
     if (color) return color;
@@ -1436,28 +1868,60 @@
       return { svgText: wrapped, width: totalW, height: totalH };
     }
 
-    const src = el.currentSrc || el.src || '';
-    if (!src) throw new Error('图片地址为空，无法导出 SVG');
-    if (/^data:image\/svg\+xml/i.test(src)) {
-      const commaIdx = src.indexOf(',');
-      if (commaIdx < 0) throw new Error('无效的 SVG Data URL');
-      const header = src.slice(0, commaIdx);
-      const payload = src.slice(commaIdx + 1);
-      const svgText = /;base64/i.test(header)
-        ? new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)))
-        : decodeURIComponent(payload);
-      return { svgText, width: outW, height: outH };
+    if (el instanceof HTMLImageElement) {
+      const src = el.currentSrc || el.src || '';
+      if (!src) throw new Error('图片地址为空，无法导出 SVG');
+      if (/^data:image\/svg\+xml/i.test(src)) {
+        const commaIdx = src.indexOf(',');
+        if (commaIdx < 0) throw new Error('无效的 SVG Data URL');
+        const header = src.slice(0, commaIdx);
+        const payload = src.slice(commaIdx + 1);
+        const svgText = /;base64/i.test(header)
+          ? new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)))
+          : decodeURIComponent(payload);
+        return { svgText, width: outW, height: outH };
+      }
+
+      try {
+        const resp = await fetch(src, { credentials: 'omit' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const svgText = await resp.text();
+        if (!svgText.includes('<svg')) throw new Error('内容不是有效的 SVG');
+        return { svgText, width: outW, height: outH };
+      } catch {
+        throw new Error('外部 SVG 图片受跨域限制，无法读取源码；请切换为 PNG/JPG/WebP 格式');
+      }
     }
 
-    try {
-      const resp = await fetch(src, { credentials: 'omit' });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const svgText = await resp.text();
-      if (!svgText.includes('<svg')) throw new Error('内容不是有效的 SVG');
-      return { svgText, width: outW, height: outH };
-    } catch {
-      throw new Error('外部 SVG 图片受跨域限制，无法读取源码；请切换为 PNG/JPG/WebP 格式');
+    if (el instanceof HTMLCanvasElement) {
+      throw new Error('Canvas 位图不支持导出纯 SVG 矢量，请切换为 PNG / JPG / WebP 格式');
     }
+
+    // HTML diagram card or accessible iframe -> self-contained SVG with <foreignObject>
+    let htmlRoot = el;
+    let win = window;
+    if (el instanceof HTMLIFrameElement) {
+      const doc = getAccessibleIframeDoc(el);
+      if (!doc) {
+        throw new Error('跨域 Iframe 图表不支持导出 SVG 源码，请切换为 PNG / JPG / WebP 格式');
+      }
+      htmlRoot = doc.body.firstElementChild && doc.body.children.length === 1 ? doc.body.firstElementChild : doc.body;
+      win = doc.defaultView || window;
+    }
+
+    const innerSvg = serializeHtmlElementToSvgXml(htmlRoot, { w: outW, h: outH, drawW: outW, drawH: outH }, win);
+    if (!bgColor && pad === 0) {
+      return { svgText: innerSvg, width: totalW, height: totalH };
+    }
+    const bgRect = bgColor
+      ? `<rect x="0" y="0" width="${totalW}" height="${totalH}" fill="${bgColor}"/>`
+      : '';
+    const innerPositioned = innerSvg.replace(/<svg\b/, `<svg x="${pad}" y="${pad}"`);
+    const wrapped =
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
+      `width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">` +
+      `${bgRect}${innerPositioned}</svg>`;
+    return { svgText: wrapped, width: totalW, height: totalH };
   }
 
   function blobToDataUrl(blob) {
@@ -1487,8 +1951,83 @@
 
   async function renderToRasterBlob(
     el,
-    { scale = state.scale, bg = state.bg, padding = state.padding, mime = 'image/png', quality } = {}
+    { scale = state.scale, bg = state.bg, padding = state.padding, mime = 'image/png', quality, forPreview = false } = {}
   ) {
+    // Direct <canvas> target
+    if (el instanceof HTMLCanvasElement) {
+      const layout = computeLayout(el, scale, padding);
+      const canvas = document.createElement('canvas');
+      canvas.width = layout.canvasW;
+      canvas.height = layout.canvasH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('无法创建画布上下文，请尝试降低倍率');
+      const bgColor = resolveBgColor(bg, mime);
+      if (bgColor) {
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(el, layout.padPx, layout.padPx, layout.drawW, layout.drawH);
+      return await new Promise((resolve, reject) => {
+        try {
+          canvas.toBlob(
+            (blob) => (blob ? resolve({ blob, layout }) : reject(new Error(`${mime} 编码失败`))),
+            mime,
+            quality
+          );
+        } catch (err) {
+          if (err && err.name === 'SecurityError') {
+            reject(new Error('Canvas 包含受跨域限制的资源，无法导出'));
+          } else {
+            reject(err || new Error('图片编码失败'));
+          }
+        }
+      });
+    }
+
+    // <iframe> target: use DOM serialization when same-origin/srcdoc, else local visible-tab capture
+    if (el instanceof HTMLIFrameElement) {
+      const doc = getAccessibleIframeDoc(el);
+      if (!doc) {
+        return await captureElementViaTabScreenshot(el, {
+          scale,
+          bg,
+          padding,
+          mime,
+          quality,
+          allowScroll: !forPreview
+        });
+      }
+      const layout = computeLayout(el, scale, padding);
+      const htmlRoot = doc.body.firstElementChild && doc.body.children.length === 1 ? doc.body.firstElementChild : doc.body;
+      const svgXml = serializeHtmlElementToSvgXml(htmlRoot, layout, doc.defaultView || window);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgXml);
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = layout.canvasW;
+      canvas.height = layout.canvasH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('无法创建画布上下文，请尝试降低倍率');
+      const bgColor = resolveBgColor(bg, mime);
+      if (bgColor) {
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, layout.padPx, layout.padPx, layout.drawW, layout.drawH);
+      return await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => (blob ? resolve({ blob, layout }) : reject(new Error(`${mime} 编码失败`))),
+          mime,
+          quality
+        );
+      });
+    }
+
     const layout = computeLayout(el, scale, padding);
     let url = '';
     let revoke = false;
@@ -1508,7 +2047,7 @@
           url = URL.createObjectURL(new Blob([cleanXml], { type: 'image/svg+xml;charset=utf-8' }));
           revoke = true;
         }
-      } else {
+      } else if (el instanceof HTMLImageElement) {
         url = el.currentSrc || el.src;
         if (!url) throw new Error('图片地址为空，无法转换');
         if (/^https?:/i.test(url)) {
@@ -1521,6 +2060,11 @@
             // Keep default
           }
         }
+      } else {
+        // HTML / CSS Diagram Card (e.g. hierarchy diagrams, flow cards, tables)
+        const svgXml = serializeHtmlElementToSvgXml(el, layout, window);
+        url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgXml);
+        revoke = false;
       }
 
       img.src = url;
@@ -1530,7 +2074,7 @@
         if (el instanceof HTMLImageElement && /^https?:/i.test(url)) {
           throw new Error('外部 SVG 图片受跨域限制或加载失败，无法导出');
         }
-        throw new Error('SVG 解析失败，可能包含不受支持的外部资源或异常标签');
+        throw new Error('图表解析失败，可能包含不受支持的外部资源或异常标签');
       }
 
       const canvas = document.createElement('canvas');
@@ -1636,7 +2180,8 @@
         bg: state.bg,
         padding: state.padding,
         mime: previewMime,
-        quality: previewMime === 'image/jpeg' ? 0.92 : undefined
+        quality: previewMime === 'image/jpeg' ? 0.92 : undefined,
+        forPreview: true
       });
       if (seq !== state.previewSeq) return;
       if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
@@ -1675,6 +2220,12 @@
         '';
     } else if (el instanceof HTMLImageElement) {
       rawTitle = el.alt?.trim() || '';
+    } else if (el instanceof HTMLElement) {
+      rawTitle =
+        el.getAttribute('aria-label')?.trim() ||
+        el.querySelector('h1, h2, h3, h4, strong, b')?.textContent?.trim() ||
+        (el.textContent || '').trim().split(/\r?\n/)[0]?.trim() ||
+        '';
     }
     const safeTitle = rawTitle
       .replace(/[\\/:*?"<>|]+/g, '-')
@@ -1961,19 +2512,30 @@
     }
   };
 
-  // --- Global Document Listeners (Picking, Scroll, Resize) ---
+  // --- Global Document Listeners (Picking, Scope Adjust, Scroll, Resize) ---
+  let lastPointerX = -1;
+  let lastPointerY = -1;
+
   document.addEventListener(
     'pointermove',
     (e) => {
       if (!state.picking) return;
       if (e.composedPath && e.composedPath().includes(host)) {
         state.hovered = null;
+        state.hoverStack = [];
         showHighlight(null);
         return;
       }
+      // Keep user's ArrowUp/ArrowDown scope override until pointer moves noticeably
+      if (state.hoverStack.length > 0 && Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY) < 8) {
+        return;
+      }
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      state.hoverStack = [];
       const hit = findCandidateFromEvent(e);
       state.hovered = hit;
-      showHighlight(hit);
+      showHighlight(hit, { showScopeHint: true });
     },
     true
   );
@@ -1996,9 +2558,11 @@
       e.preventDefault();
       e.stopImmediatePropagation();
 
-      const hit = findCandidateFromEvent(e);
+      const hit = state.hoverStack.length > 0 && state.hovered && state.hovered.isConnected
+        ? state.hovered
+        : findCandidateFromEvent(e);
       if (!hit) {
-        setStatus('未点中 SVG 图表，请点击图表区域或按 Esc 取消。', 'warning');
+        setStatus('未点中图表或卡片区域，请重新点选或按 Esc 取消。', 'warning');
         return;
       }
       setPicking(false);
@@ -2010,10 +2574,30 @@
   document.addEventListener(
     'keydown',
     (e) => {
-      if (state.picking && e.key === 'Escape') {
+      if (!state.picking) return;
+      if (e.key === 'Escape') {
         e.preventDefault();
         setPicking(false);
         setStatus('已取消选择。', 'idle');
+        return;
+      }
+      if (e.key === 'ArrowUp' && state.hovered) {
+        const parent = state.hovered.parentElement;
+        if (parent && parent !== document.body && parent !== document.documentElement && !isInHost(parent)) {
+          e.preventDefault();
+          state.hoverStack.push(state.hovered);
+          state.hovered = parent;
+          showHighlight(parent, { showScopeHint: true });
+        }
+        return;
+      }
+      if (e.key === 'ArrowDown' && state.hoverStack.length > 0) {
+        e.preventDefault();
+        const prev = state.hoverStack.pop();
+        if (prev && prev.isConnected) {
+          state.hovered = prev;
+          showHighlight(prev, { showScopeHint: true });
+        }
       }
     },
     true
