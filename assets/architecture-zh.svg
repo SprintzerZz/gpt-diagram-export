@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 690" width="720" height="690" role="img" aria-label="插件底层实现原理图">
+  <defs>
+    <style>
+      .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .title-blue { fill: #1e3a6e; font-size: 20px; font-weight: 700; }
+      .sub-blue { fill: #456299; font-size: 13px; font-weight: 500; }
+      .group-title { fill: #1c8569; font-size: 15px; font-weight: 700; letter-spacing: 0.3px; }
+      .step-title { fill: #155342; font-size: 16.5px; font-weight: 600; }
+      .step-num { fill: #ffffff; font-size: 12px; font-weight: 700; }
+      .out-title { fill: #1e3a6e; font-size: 18px; font-weight: 700; }
+      .out-sub { fill: #456299; font-size: 13px; font-weight: 500; }
+    </style>
+    <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <linearGradient id="blueGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f2f6ff"/>
+      <stop offset="100%" stop-color="#e5eefc"/>
+    </linearGradient>
+    <linearGradient id="mintGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ecf8f3"/>
+      <stop offset="100%" stop-color="#def1e9"/>
+    </linearGradient>
+    <marker id="arrowHead" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M 2 1.5 L 10 6 L 2 10.5" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Outer White Canvas (looks clean on both light & dark GitHub themes) -->
+  <rect x="8" y="8" width="704" height="674" rx="20" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Top Input Node -->
+  <g filter="url(#cardShadow)">
+    <rect x="135" y="34" width="450" height="76" rx="14" fill="url(#blueGrad)" stroke="#5b84cf" stroke-width="1.8"/>
+    <text x="360" y="67" text-anchor="middle" class="font-sans title-blue">ChatGPT 网页 SVG 图表</text>
+    <text x="360" y="92" text-anchor="middle" class="font-sans sub-blue">支持内联 SVG · Mermaid foreignObject · SVG &lt;img&gt;</text>
+  </g>
+
+  <!-- Arrow from Input to Local Container -->
+  <line x1="360" y1="110" x2="360" y2="152" stroke="#334155" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+  <!-- Dashed Local Extension Container -->
+  <rect x="44" y="156" width="632" height="364" rx="18" fill="#f3fbf8" stroke="#3aa88b" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="360" y="190" text-anchor="middle" class="font-sans group-title">本地浏览器扩展 · 零网络请求 · 无模型调用</text>
+
+  <!-- Vertical Connectors inside Container -->
+  <line x1="360" y1="266" x2="360" y2="286" stroke="#478e7a" stroke-width="1.8"/>
+  <line x1="360" y1="342" x2="360" y2="362" stroke="#478e7a" stroke-width="1.8"/>
+  <line x1="360" y1="418" x2="360" y2="438" stroke="#478e7a" stroke-width="1.8"/>
+
+  <!-- Step 1 -->
+  <g filter="url(#cardShadow)">
+    <rect x="88" y="210" width="544" height="56" rx="12" fill="url(#mintGrad)" stroke="#88c2b0" stroke-width="1.5"/>
+    <circle cx="118" cy="238" r="12" fill="#2b9b7d"/>
+    <text x="118" y="242.5" text-anchor="middle" class="font-sans step-num">1</text>
+    <text x="372" y="244" text-anchor="middle" class="font-sans step-title">提取 SVG DOM 元素、计算样式与外部符号</text>
+  </g>
+
+  <!-- Step 2 -->
+  <g filter="url(#cardShadow)">
+    <rect x="88" y="286" width="544" height="56" rx="12" fill="url(#mintGrad)" stroke="#88c2b0" stroke-width="1.5"/>
+    <circle cx="118" cy="314" r="12" fill="#2b9b7d"/>
+    <text x="118" y="318.5" text-anchor="middle" class="font-sans step-num">2</text>
+    <text x="372" y="320" text-anchor="middle" class="font-sans step-title">XMLSerializer 序列化（兼容 viewBox 与 foreignObject）</text>
+  </g>
+
+  <!-- Step 3 -->
+  <g filter="url(#cardShadow)">
+    <rect x="88" y="362" width="544" height="56" rx="12" fill="url(#mintGrad)" stroke="#88c2b0" stroke-width="1.5"/>
+    <circle cx="118" cy="390" r="12" fill="#2b9b7d"/>
+    <text x="118" y="394.5" text-anchor="middle" class="font-sans step-num">3</text>
+    <text x="372" y="396" text-anchor="middle" class="font-sans step-title">Canvas 1×–4× 高清矢量渲染、背景与留白合成</text>
+  </g>
+
+  <!-- Step 4 -->
+  <g filter="url(#cardShadow)">
+    <rect x="88" y="438" width="544" height="56" rx="12" fill="url(#mintGrad)" stroke="#88c2b0" stroke-width="1.5"/>
+    <circle cx="118" cy="466" r="12" fill="#2b9b7d"/>
+    <text x="118" y="470.5" text-anchor="middle" class="font-sans step-num">4</text>
+    <text x="372" y="472" text-anchor="middle" class="font-sans step-title">本地多格式编码（默认 PNG · JPG · WebP · SVG · Base64）</text>
+  </g>
+
+  <!-- Branching Fork Connector -->
+  <path d="M 360 520 L 360 546 M 188 546 L 532 546" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+  <line x1="188" y1="546" x2="188" y2="574" stroke="#334155" stroke-width="2" marker-end="url(#arrowHead)"/>
+  <line x1="532" y1="546" x2="532" y2="574" stroke="#334155" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+  <!-- Output Left: Universal Clipboard API -->
+  <g filter="url(#cardShadow)">
+    <rect x="34" y="578" width="308" height="78" rx="14" fill="url(#blueGrad)" stroke="#5b84cf" stroke-width="1.8"/>
+    <text x="188" y="611" text-anchor="middle" class="font-sans out-title">Clipboard API 通用剪贴板</text>
+    <text x="188" y="636" text-anchor="middle" class="font-sans out-sub">Ctrl+V 粘贴到文档、笔记、聊天或设计软件</text>
+  </g>
+
+  <!-- Output Right: Local File Download -->
+  <g filter="url(#cardShadow)">
+    <rect x="378" y="578" width="308" height="78" rx="14" fill="url(#blueGrad)" stroke="#5b84cf" stroke-width="1.8"/>
+    <text x="532" y="611" text-anchor="middle" class="font-sans out-title">本地文件下载</text>
+    <text x="532" y="636" text-anchor="middle" class="font-sans out-sub">保存高清 PNG / JPG / WebP / SVG / TXT</text>
+  </g>
+</svg>
