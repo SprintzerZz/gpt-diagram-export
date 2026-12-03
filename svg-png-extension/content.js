@@ -28,7 +28,7 @@
     'color', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'background-clip',
     'font-family', 'font-size', 'font-weight', 'font-style',
     'line-height', 'letter-spacing', 'word-spacing',
-    'text-align', 'text-decoration', 'text-transform',
+    'text-align', 'text-decoration', 'text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-transform',
     'white-space', 'word-break', 'overflow-wrap',
     'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index',
     'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis',
@@ -47,6 +47,7 @@
     'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
     'overflow', 'overflow-x', 'overflow-y',
     'list-style-type', 'list-style-position',
+    'appearance', '-webkit-appearance',
     'opacity', 'visibility', 'vertical-align', 'box-shadow'
   ];
 
@@ -174,6 +175,7 @@
     target: null,
     hovered: null,
     hoverStack: [],
+    tabCaptureCache: null,
     autoIndex: -1,
     previewUrl: null,
     previewSeq: 0
@@ -1594,8 +1596,15 @@
 
   function applyHtmlComputedStyles(origNode, cloneNode, cs, { isRoot = false, tag = '' } = {}) {
     const freezeSize = shouldFreezeBoxSize(origNode, tag, isRoot);
+    const isFormControl = tag === 'button' || tag === 'input' || tag === 'select' || tag === 'textarea';
+
     for (const p of HTML_STYLE_PROPS) {
       if (!freezeSize && FREEZING_SIZE_PROPS.has(p)) {
+        if (isFormControl && (p === 'min-height' || p === 'height')) {
+          const val = cs.getPropertyValue(p);
+          if (val && val !== 'auto' && val !== '0px') cloneNode.style.setProperty(p, val);
+          continue;
+        }
         // Keep author-authored percentage/explicit width on structural containers only;
         // never freeze tight computed width/height on text nodes (avoids wrapping & overlap under fallback fonts).
         if (origNode.style && origNode.childElementCount > 0 && (p === 'width' || p === 'max-width')) {
@@ -1607,6 +1616,24 @@
       const v = cs.getPropertyValue(p);
       if (v) cloneNode.style.setProperty(p, v);
     }
+
+    if (isFormControl) {
+      cloneNode.style.setProperty('appearance', 'none');
+      cloneNode.style.setProperty('-webkit-appearance', 'none');
+      // Full-width buttons inside block containers keep 100% width instead of shrinking to text
+      const parentEl = origNode.parentElement;
+      if (parentEl) {
+        const pr = parentEl.getBoundingClientRect();
+        const nr = origNode.getBoundingClientRect();
+        const pcs = (origNode.ownerDocument.defaultView || window).getComputedStyle(parentEl);
+        const padX = (parseFloat(pcs.paddingLeft) || 0) + (parseFloat(pcs.paddingRight) || 0);
+        const contentW = pr.width - padX;
+        if (contentW > 40 && Math.abs(nr.width - contentW) <= 4) {
+          cloneNode.style.setProperty('width', '100%');
+        }
+      }
+    }
+
     if (cs.transform && cs.transform !== 'none') {
       cloneNode.style.setProperty('transform', cs.transform);
       const to = cs.getPropertyValue('transform-origin');
@@ -1620,17 +1647,16 @@
     if (!content || content === 'none' || content === 'normal') return;
     if (pcs.display === 'none' || pcs.visibility === 'hidden' || parseFloat(pcs.opacity) === 0) return;
 
+    // Only materialize pseudo-elements that render visible text glyphs (e.g. "↓", "→", "•").
+    // Skipping empty content: "" pseudo-elements prevents Radix/Tailwind button rings from overlapping text.
+    if (!/^["'].*["']$/.test(content)) return;
+    const unquoted = content.slice(1, -1).replace(/\\(["'\\])/g, '$1');
+    if (!unquoted.trim()) return;
+
     const span = origNode.ownerDocument.createElement('span');
-    // Unquote simple CSS string content like "↓" or "→"
-    if (/^["'].*["']$/.test(content)) {
-      span.textContent = content.slice(1, -1).replace(/\\(["'\\])/g, '$1');
-    }
+    span.textContent = unquoted;
     for (const p of HTML_STYLE_PROPS) {
-      if (p === 'width' || p === 'height') {
-        const val = pcs.getPropertyValue(p);
-        if (val && val !== 'auto') span.style.setProperty(p, val);
-        continue;
-      }
+      if (FREEZING_SIZE_PROPS.has(p)) continue;
       const v = pcs.getPropertyValue(p);
       if (v) span.style.setProperty(p, v);
     }
@@ -1736,63 +1762,14 @@
     return svgXml.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
   }
 
-  // --- Cross-Origin Iframe / Fallback Local Tab Compositor Capture ---
-  async function captureElementViaTabScreenshot(
-    el,
-    { bg = state.bg, padding = state.padding, scale = state.scale, mime = 'image/png', quality, allowScroll = true } = {}
-  ) {
-    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
-      throw new Error('该图表位于受跨域保护的独立框架中，请在 Chrome 扩展环境下使用');
-    }
+  // --- Native Local Tab Compositor Capture (100% pixel-exact for HTML Cards & Iframes) ---
+  function canUseNativeTabCapture() {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.sendMessage);
+  }
 
-    let rect = el.getBoundingClientRect();
-    const isOffscreen = rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth;
-    if (isOffscreen && allowScroll) {
-      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      rect = el.getBoundingClientRect();
-    }
-
-    const visLeft = Math.max(0, rect.left);
-    const visTop = Math.max(0, rect.top);
-    const visRight = Math.min(window.innerWidth, rect.right);
-    const visBottom = Math.min(window.innerHeight, rect.bottom);
-    const visW = visRight - visLeft;
-    const visH = visBottom - visTop;
-
-    if (visW < 4 || visH < 4) {
-      throw new Error('请将图表滚动到浏览器可视区域内后再试');
-    }
-
-    const prevVis = host.style.visibility;
-    host.style.visibility = 'hidden';
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-
-    let resp;
-    try {
-      resp = await chrome.runtime.sendMessage({ type: 'CAPTURE_VISIBLE_TAB' });
-    } finally {
-      host.style.visibility = prevVis;
-    }
-
-    if (!resp || !resp.ok || !resp.dataUrl) {
-      throw new Error(resp?.error || '无法捕获跨域框架画面，请刷新扩展后重试');
-    }
-
-    const shotImg = new Image();
-    shotImg.decoding = 'async';
-    shotImg.src = resp.dataUrl;
-    await shotImg.decode();
-
-    const dprX = shotImg.naturalWidth / Math.max(1, window.innerWidth);
-    const dprY = shotImg.naturalHeight / Math.max(1, window.innerHeight);
-    const sx = Math.round(visLeft * dprX);
-    const sy = Math.round(visTop * dprY);
-    const sw = Math.max(1, Math.round(visW * dprX));
-    const sh = Math.max(1, Math.round(visH * dprY));
-
-    const drawW = Math.max(1, Math.round(visW * Math.max(dprX, scale)));
-    const drawH = Math.max(1, Math.round(visH * Math.max(dprY, scale)));
+  function composeCapturedCanvas(cropCanvas, cssW, cssH, { bg, padding, scale, mime, quality }) {
+    const drawW = Math.max(1, Math.round(cssW * scale));
+    const drawH = Math.max(1, Math.round(cssH * scale));
     const padPx = Math.max(0, Math.round(padding * scale));
     const canvasW = drawW + padPx * 2;
     const canvasH = drawH + padPx * 2;
@@ -1815,9 +1792,9 @@
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(shotImg, sx, sy, sw, sh, padPx, padPx, drawW, drawH);
+    ctx.drawImage(cropCanvas, 0, 0, cropCanvas.width, cropCanvas.height, padPx, padPx, drawW, drawH);
 
-    return await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       canvas.toBlob(
         (blob) => {
           if (blob) resolve({ blob, layout: { canvasW, canvasH } });
@@ -1827,6 +1804,96 @@
         quality
       );
     });
+  }
+
+  async function captureElementViaTabScreenshot(
+    el,
+    { bg = state.bg, padding = state.padding, scale = state.scale, mime = 'image/png', quality, allowScroll = true, useCache = false } = {}
+  ) {
+    if (!canUseNativeTabCapture()) {
+      throw new Error('该图表位于受跨域保护的独立框架中，请在 Chrome 扩展环境下使用');
+    }
+
+    if (
+      useCache &&
+      state.tabCaptureCache &&
+      state.tabCaptureCache.el === el &&
+      Date.now() - state.tabCaptureCache.capturedAt < 30000
+    ) {
+      const c = state.tabCaptureCache;
+      return await composeCapturedCanvas(c.canvas, c.cssW, c.cssH, { bg, padding, scale, mime, quality });
+    }
+
+    let rect = el.getBoundingClientRect();
+    const needsScroll =
+      rect.top < 2 ||
+      rect.bottom > window.innerHeight - 2 ||
+      rect.left < 2 ||
+      rect.right > window.innerWidth - 2;
+    if (needsScroll && allowScroll) {
+      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      rect = el.getBoundingClientRect();
+    }
+
+    const visLeft = Math.max(0, rect.left);
+    const visTop = Math.max(0, rect.top);
+    const visRight = Math.min(window.innerWidth, rect.right);
+    const visBottom = Math.min(window.innerHeight, rect.bottom);
+    const visW = visRight - visLeft;
+    const visH = visBottom - visTop;
+
+    if (visW < 4 || visH < 4) {
+      throw new Error('请将图表滚动到浏览器可视区域内后再试');
+    }
+
+    // Hide extension host (panel + highlight outline) completely before capturing the compositor frame
+    const prevVis = host.style.visibility;
+    const prevOutline = outlineEl.style.display;
+    host.style.visibility = 'hidden';
+    outlineEl.style.display = 'none';
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    let resp;
+    try {
+      resp = await chrome.runtime.sendMessage({ type: 'CAPTURE_VISIBLE_TAB' });
+    } finally {
+      host.style.visibility = prevVis;
+      outlineEl.style.display = prevOutline;
+    }
+
+    if (!resp || !resp.ok || !resp.dataUrl) {
+      throw new Error(resp?.error || '无法捕获页面画面，请刷新扩展后重试');
+    }
+
+    const shotImg = new Image();
+    shotImg.decoding = 'async';
+    shotImg.src = resp.dataUrl;
+    await shotImg.decode();
+
+    const dprX = shotImg.naturalWidth / Math.max(1, window.innerWidth);
+    const dprY = shotImg.naturalHeight / Math.max(1, window.innerHeight);
+    const sx = Math.round(visLeft * dprX);
+    const sy = Math.round(visTop * dprY);
+    const sw = Math.max(1, Math.round(visW * dprX));
+    const sh = Math.max(1, Math.round(visH * dprY));
+
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = sw;
+    cropCanvas.height = sh;
+    const cropCtx = cropCanvas.getContext('2d');
+    if (!cropCtx) throw new Error('无法创建画布上下文，请尝试降低倍率');
+    cropCtx.drawImage(shotImg, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    state.tabCaptureCache = {
+      el,
+      canvas: cropCanvas,
+      cssW: visW,
+      cssH: visH,
+      capturedAt: Date.now()
+    };
+
+    return await composeCapturedCanvas(cropCanvas, visW, visH, { bg, padding, scale, mime, quality });
   }
 
   function resolveBgColor(bg, mime) {
@@ -1986,7 +2053,37 @@
       });
     }
 
-    // <iframe> target: use DOM serialization when same-origin/srcdoc, else local visible-tab capture
+    // For HTML diagram cards & iframes that fit inside the viewport, prefer Chrome's native local
+    // compositor capture so custom webfonts, interactive pill buttons, shadows, and borders match
+    // the screen pixel-for-pixel. Falls back seamlessly to DOM <foreignObject> when taller than viewport
+    // or outside an extension context.
+    const isHtmlOrIframe =
+      el instanceof HTMLIFrameElement ||
+      (!(el instanceof SVGElement) && !(el instanceof HTMLImageElement) && !(el instanceof HTMLCanvasElement));
+
+    if (isHtmlOrIframe && canUseNativeTabCapture()) {
+      const r = el.getBoundingClientRect();
+      const fitsViewport = r.width <= window.innerWidth - 4 && r.height <= window.innerHeight - 4;
+      const isCrossOriginIframe = el instanceof HTMLIFrameElement && !getAccessibleIframeDoc(el);
+      if (fitsViewport || isCrossOriginIframe) {
+        try {
+          return await captureElementViaTabScreenshot(el, {
+            scale,
+            bg,
+            padding,
+            mime,
+            quality,
+            allowScroll: !forPreview,
+            useCache: forPreview
+          });
+        } catch (err) {
+          if (isCrossOriginIframe) throw err;
+          // Otherwise gracefully fall through to DOM <foreignObject> renderer
+        }
+      }
+    }
+
+    // <iframe> target fallback (same-origin/srcdoc taller than viewport or non-extension page)
     if (el instanceof HTMLIFrameElement) {
       const doc = getAccessibleIframeDoc(el);
       if (!doc) {
@@ -1996,7 +2093,8 @@
           padding,
           mime,
           quality,
-          allowScroll: !forPreview
+          allowScroll: !forPreview,
+          useCache: forPreview
         });
       }
       const layout = computeLayout(el, scale, padding);
@@ -2199,6 +2297,7 @@
 
   function selectTarget(el, { scrollIntoView = false, labelPrefix = null, statusMsg = null } = {}) {
     state.target = el;
+    state.tabCaptureCache = null;
     syncActionButtons();
     if (scrollIntoView) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
