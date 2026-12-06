@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "GPT Diagram Export - 图表一键本地导出",
+    "description": "Extension name shown in Chrome Web Store and Extensions list"
+  },
+  "extDesc": {
+    "message": "一键将 ChatGPT 中的 SVG、流程图与 HTML 卡片图本地转为高清 PNG、JPG、WebP、SVG 或 Base64，支持实时预览与通用剪贴板复制，零网络请求。",
+    "description": "Short summary shown in Chrome Web Store (<= 132 chars)"
+  },
+  "actionTitle": {
+    "message": "展开 / 收起图表导出面板",
+    "description": "Toolbar action tooltip"
+  }
+}

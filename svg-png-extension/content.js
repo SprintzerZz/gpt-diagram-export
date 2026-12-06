@@ -43,7 +43,7 @@
     'border-bottom-width', 'border-bottom-style', 'border-bottom-color',
     'border-left-width', 'border-left-style', 'border-left-color',
     'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
-    'border-collapse', 'border-spacing', 'outline',
+    'border-collapse', 'border-spacing', 'table-layout', 'outline',
     'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height',
     'overflow', 'overflow-x', 'overflow-y',
     'list-style-type', 'list-style-position',
@@ -175,6 +175,7 @@
     target: null,
     hovered: null,
     hoverStack: [],
+    scopeAdjusted: false,
     tabCaptureCache: null,
     autoIndex: -1,
     previewUrl: null,
@@ -1143,6 +1144,23 @@
     return false;
   }
 
+  function getMultiCardGroupParent(card) {
+    const p = card && card.parentElement;
+    if (!p || isStopBoundary(p) || isInHost(p)) return null;
+    const pr = p.getBoundingClientRect();
+    if (pr.width < 200 || pr.height < 60 || pr.width > window.innerWidth * 0.94 || pr.height > 2800) {
+      return null;
+    }
+    const pcs = getComputedStyle(p);
+    const isGridOrRow =
+      pcs.display === 'grid' ||
+      pcs.display === 'inline-grid' ||
+      ((pcs.display === 'flex' || pcs.display === 'inline-flex') && !pcs.flexDirection.startsWith('column'));
+    if (!isGridOrRow) return null;
+    const siblingCards = Array.from(p.children).filter((c) => isStyledCardElement(c));
+    return siblingCards.length >= 2 ? p : null;
+  }
+
   function findHtmlDiagramContainer(startEl) {
     if (!(startEl instanceof Element) || isInHost(startEl)) return null;
     let cur = startEl;
@@ -1164,7 +1182,15 @@
       cur = cur.parentElement;
       depth++;
     }
-    return bestCard || fallbackBlock;
+
+    if (bestCard) {
+      const groupParent = getMultiCardGroupParent(bestCard);
+      if (groupParent) {
+        return { container: groupParent, innerCard: bestCard };
+      }
+      return { container: bestCard, innerCard: null };
+    }
+    return fallbackBlock ? { container: fallbackBlock, innerCard: null } : null;
   }
 
   function resolveSvgCandidate(node) {
@@ -1234,15 +1260,21 @@
       }
     }
 
-    // 3. Fallback: detect HTML/CSS diagram card container (hierarchy diagrams, flow cards, tables)
+    // 3. Fallback: detect HTML/CSS diagram card container (hierarchy diagrams, flow cards, tables, multi-card grids)
     for (const n of path) {
       if (n instanceof Element && !isInHost(n)) {
-        const card = findHtmlDiagramContainer(n);
-        if (card) return card;
+        const found = findHtmlDiagramContainer(n);
+        if (found) return found;
         break;
       }
     }
     return null;
+  }
+
+  function unwrapCandidate(found) {
+    if (!found) return { target: null, innerCard: null };
+    if (found instanceof Element) return { target: found, innerCard: null };
+    return { target: found.container || null, innerCard: found.innerCard || null };
   }
 
   function getTargetKindLabel(el) {
@@ -1302,9 +1334,11 @@
       htmlCandidates.push(el);
     });
 
-    // Keep only outermost HTML diagram cards (avoid adding nested child boxes separately)
-    for (const card of htmlCandidates) {
-      const hasOuterInList = htmlCandidates.some((other) => other !== card && safeContains(other, card));
+    // Keep only outermost HTML diagram cards; promote multi-card grid/flex rows into one group
+    const promotedCards = htmlCandidates.map((card) => getMultiCardGroupParent(card) || card);
+    const uniquePromoted = Array.from(new Set(promotedCards));
+    for (const card of uniquePromoted) {
+      const hasOuterInList = uniquePromoted.some((other) => other !== card && safeContains(other, card));
       const alreadyContainsFound = list.some((existing) => safeContains(card, existing) || safeContains(existing, card));
       if (!hasOuterInList && !alreadyContainsFound) {
         addUnique(card);
@@ -1586,6 +1620,25 @@
   }
 
   // --- HTML Diagram Card -> Standalone SVG (<foreignObject>) Serializer ---
+  function isVisuallyHiddenElement(origNode, cs) {
+    if (!(origNode instanceof Element)) return false;
+    if (
+      origNode.classList?.contains('katex-mathml') ||
+      origNode.classList?.contains('sr-only') ||
+      origNode.classList?.contains('visually-hidden')
+    ) {
+      return true;
+    }
+    if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+    const clip = cs.getPropertyValue('clip');
+    if (clip && /^rect\((?:0px|1px),\s*(?:0px|1px),\s*(?:0px|1px),\s*(?:0px|1px)\)$/.test(clip.trim())) {
+      return true;
+    }
+    const clipPath = cs.getPropertyValue('clip-path');
+    if (clipPath && clipPath.includes('inset(50%)')) return true;
+    return false;
+  }
+
   function shouldFreezeBoxSize(origNode, tag, isRoot = false) {
     if (isRoot) return true;
     if (tag === 'img' || tag === 'hr' || tag === 'video' || tag === 'svg' || tag === 'canvas') return true;
@@ -1597,9 +1650,27 @@
   function applyHtmlComputedStyles(origNode, cloneNode, cs, { isRoot = false, tag = '' } = {}) {
     const freezeSize = shouldFreezeBoxSize(origNode, tag, isRoot);
     const isFormControl = tag === 'button' || tag === 'input' || tag === 'select' || tag === 'textarea';
+    const inKatexHtml = Boolean(origNode.closest?.('.katex-html'));
 
     for (const p of HTML_STYLE_PROPS) {
+      if (p === 'overflow' || p === 'overflow-x' || p === 'overflow-y') {
+        const v = cs.getPropertyValue(p);
+        // Never paint scrollbars inside exported static images
+        if (v === 'auto' || v === 'scroll' || v === 'overlay') {
+          cloneNode.style.setProperty(p, inKatexHtml ? 'visible' : 'hidden');
+        } else if (v) {
+          cloneNode.style.setProperty(p, v);
+        }
+        continue;
+      }
+
       if (!freezeSize && FREEZING_SIZE_PROPS.has(p)) {
+        // Inside .katex-html, KaTeX relies on exact vertical strut/vlist heights for subscripts & fractions
+        if (inKatexHtml && (p === 'height' || p === 'min-height')) {
+          const val = cs.getPropertyValue(p);
+          if (val && val !== 'auto') cloneNode.style.setProperty(p, val);
+          continue;
+        }
         if (isFormControl && (p === 'min-height' || p === 'height')) {
           const val = cs.getPropertyValue(p);
           if (val && val !== 'auto' && val !== '0px') cloneNode.style.setProperty(p, val);
@@ -1672,6 +1743,8 @@
     const origNodes = [htmlEl, ...htmlEl.querySelectorAll('*')];
     const cloneNodes = [clone, ...clone.querySelectorAll('*')];
 
+    const hiddenClones = [];
+
     for (let i = 0; i < origNodes.length; i++) {
       const origNode = origNodes[i];
       const cloneNode = cloneNodes[i];
@@ -1683,6 +1756,12 @@
       }
 
       const cs = win.getComputedStyle(origNode);
+
+      // Remove accessibility-only hidden nodes (e.g. .katex-mathml, .sr-only) so duplicate text never leaks
+      if (i > 0 && isVisuallyHiddenElement(origNode, cs)) {
+        hiddenClones.push(cloneNode);
+        continue;
+      }
 
       if (origNode instanceof SVGElement || origNode.namespaceURI === 'http://www.w3.org/2000/svg') {
         if (tag === 'svg') {
@@ -1732,6 +1811,7 @@
       }
     }
 
+    hiddenClones.forEach((n) => n.remove());
     clone.querySelectorAll('script, style, noscript, iframe').forEach((n) => n.remove());
 
     // Normalize root box inside foreignObject so margins, offsets, or transforms never shift the card
@@ -2626,13 +2706,14 @@
         return;
       }
       // Keep user's ArrowUp/ArrowDown scope override until pointer moves noticeably
-      if (state.hoverStack.length > 0 && Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY) < 8) {
+      if (state.scopeAdjusted && Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY) < 10) {
         return;
       }
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
-      state.hoverStack = [];
-      const hit = findCandidateFromEvent(e);
+      state.scopeAdjusted = false;
+      const { target: hit, innerCard } = unwrapCandidate(findCandidateFromEvent(e));
+      state.hoverStack = innerCard ? [innerCard] : [];
       state.hovered = hit;
       showHighlight(hit, { showScopeHint: true });
     },
@@ -2657,9 +2738,9 @@
       e.preventDefault();
       e.stopImmediatePropagation();
 
-      const hit = state.hoverStack.length > 0 && state.hovered && state.hovered.isConnected
+      const hit = state.hovered && state.hovered.isConnected
         ? state.hovered
-        : findCandidateFromEvent(e);
+        : unwrapCandidate(findCandidateFromEvent(e)).target;
       if (!hit) {
         setStatus('未点中图表或卡片区域，请重新点选或按 Esc 取消。', 'warning');
         return;
@@ -2686,6 +2767,7 @@
           e.preventDefault();
           state.hoverStack.push(state.hovered);
           state.hovered = parent;
+          state.scopeAdjusted = true;
           showHighlight(parent, { showScopeHint: true });
         }
         return;
@@ -2695,6 +2777,7 @@
         const prev = state.hoverStack.pop();
         if (prev && prev.isConnected) {
           state.hovered = prev;
+          state.scopeAdjusted = true;
           showHighlight(prev, { showScopeHint: true });
         }
       }

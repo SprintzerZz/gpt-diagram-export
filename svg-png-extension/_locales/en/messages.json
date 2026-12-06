@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "GPT Diagram Export - Local Chart to PNG & SVG",
+    "description": "Extension name shown in Chrome Web Store and Extensions list"
+  },
+  "extDesc": {
+    "message": "Export SVG, Mermaid, HTML diagram cards, Canvas, and Iframe charts on ChatGPT to crisp PNG, JPG, WebP, SVG, or Base64 locally.",
+    "description": "Short summary shown in Chrome Web Store (<= 132 chars)"
+  },
+  "actionTitle": {
+    "message": "Toggle GPT Diagram Export Panel",
+    "description": "Toolbar action tooltip"
+  }
+}
