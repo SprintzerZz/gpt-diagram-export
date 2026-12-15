@@ -160,6 +160,7 @@
   // --- Initial state ---
   const saved = loadPrefs();
   let pageIsDark = detectPageDarkTheme();
+  let mode = 'single';
 
   const state = {
     format: Object.prototype.hasOwnProperty.call(FORMAT_META, saved.format) ? saved.format : 'png',
@@ -173,7 +174,7 @@
     picking: false,
     busy: false,
     target: null,
-    multi: false,
+    get multi() { return mode !== 'single'; },
     hovered: null,
     hoverStack: [],
     scopeAdjusted: false,
@@ -456,7 +457,8 @@
   #body > * { flex-shrink: 0; }
 
   /* Pick row */
-  #multi.active { color: var(--accent); background: var(--accent-soft); }
+  #layouts[hidden] { display: none; }
+  #layouts .seg-btn { flex: 1; }
   #composer { font-size: 11px; color: var(--text-secondary); }
   #composer .setting-row { margin-bottom: 6px; }
   #composer select { background: var(--track); color: var(--text-primary); border: none; border-radius: 10px; padding: 6px; }
@@ -547,11 +549,8 @@
     50% { opacity: 0.4; transform: scale(0.75); }
   }
 
-  #auto-pick {
-    width: 36px;
-    padding: 0;
-    flex-shrink: 0;
-  }
+  #auto-pick { flex: 1; }
+  .pick-row .btn { min-width: 0; padding: 0 6px; }
 
   /* Live Preview */
   #preview-wrap {
@@ -767,27 +766,29 @@
           </svg>
           <span id="pick-label">选择页面图表</span>
         </button>
-        <button id="multi" class="btn" type="button" aria-pressed="false">多选拼图</button>
-        <button id="auto-pick" class="btn" type="button" title="自动定位最新图表（多次点击可切换）" aria-label="自动定位页面图表">
+        <button id="auto-pick" class="btn" type="button" title="自动定位最新图表（多次点击可切换）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/>
             <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
           </svg>
+          自动定位图表
         </button>
       </div>
 
+      <div class="segmented" id="layouts" role="group" aria-label="选图模式" hidden>
+        <button class="seg-btn active" data-mode="single" aria-pressed="true">单图</button>
+        <button class="seg-btn" data-mode="row" aria-pressed="false">横拼</button>
+        <button class="seg-btn" data-mode="column" aria-pressed="false">竖拼</button>
+        <button class="seg-btn" data-mode="grid" aria-pressed="false">宫格</button>
+      </div>
       <div id="composer" hidden>
         <div class="setting-row">
-          <div class="segmented" id="layouts" role="group" aria-label="拼图布局">
-            <button class="seg-btn" data-mode="row">横拼</button>
-            <button class="seg-btn" data-mode="column">竖拼</button>
-            <button class="seg-btn" data-mode="grid">宫格</button>
-          </div>
+          <span id="slot-count"></span>
           <select id="grid-size" aria-label="宫格大小"></select>
           <button class="seg-btn" id="clear-all">清空</button>
         </div>
         <div id="slots"></div>
-        <span id="slot-count"></span> · 拖动换位，点击 × 移除
+        拖动换位，点击 × 移除
       </div>
       <div id="preview-wrap">
         <div class="preview-stage">
@@ -860,7 +861,7 @@
       </div>
 
       <div id="status" role="status" data-tone="idle">
-        <span id="status-text">点击「选择页面图表」或右侧星标快速定位。</span>
+        <span id="status-text">选图后可切换单图、横拼、竖拼或宫格。</span>
       </div>
     </div>
   </div>
@@ -1372,13 +1373,14 @@
 
   function setPicking(active) {
     state.picking = active;
+    $('layouts').hidden = !active && !state.target && !state.multi && !slots.some(Boolean);
     state.scopeAdjusted = false;
     state.hovered = null;
     state.hoverStack = [];
     pickBtn.classList.toggle('active', active);
     pickLabelEl.textContent = state.multi
       ? (active ? '完成点选' : '继续添加')
-      : (active ? '点击选择 (Esc)' : '选择页面图表');
+      : (active ? '取消点选' : '选择页面图表');
     updatePickCursor(active);
     if (!active) {
       showHighlight(null);
@@ -2420,8 +2422,8 @@
   const slotsEl = $('slots');
   const gridSize = $('grid-size');
   let slots = [];
-  let mode = 'grid';
   let size = 2;
+  let lastAdded = null;
   let dragIndex = null;
 
   function updateComposition(addedIndex = -1) {
@@ -2434,9 +2436,6 @@
     }
     state.target = count ? new Montage(slots, mode, size) : null;
     $('slot-count').textContent = `已选 ${count} 张`;
-    $('layouts').querySelectorAll('button').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.mode === mode);
-    });
     gridSize.hidden = mode !== 'grid';
     gridSize.replaceChildren();
     for (let n = Math.max(2, Math.ceil(Math.sqrt(count))); n <= Math.max(6, size); n++) {
@@ -2460,6 +2459,7 @@
         remove.onclick = () => {
           if (state.busy) return;
           slots[index] = null;
+          if (lastAdded === tile) lastAdded = slots.findLast(Boolean) || null;
           updateComposition();
         };
         cell.append(tile.thumb, remove);
@@ -2510,6 +2510,7 @@
     const empty = mode === 'grid' ? slots.indexOf(null) : -1;
     const index = empty < 0 ? slots.length : empty;
     slots[index] = tile;
+    lastAdded = tile;
     return index;
   }
 
@@ -2525,18 +2526,21 @@
     updateComposition(index);
   }
 
-  $('multi').onclick = () => {
-    if (state.busy) return;
-    state.multi = !state.multi;
-    $('multi').classList.toggle('active', state.multi);
-    $('multi').setAttribute('aria-pressed', String(state.multi));
-    $('multi').textContent = state.multi ? '退出拼图' : '多选拼图';
+  $('layouts').onclick = event => {
+    const next = event.target.dataset.mode;
+    if (!next || next === mode || state.busy) return;
+    const wasSingle = !state.multi;
+    mode = next;
+    $('layouts').querySelectorAll('button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+      btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
+    });
     $('composer').hidden = !state.multi;
-    autoPickBtn.style.display = state.multi ? 'none' : '';
-    setPicking(state.multi);
+    autoPickBtn.title = state.multi ? '定位并追加下一张图表' : '自动定位最新图表（多次点击可切换）';
+    setPicking(state.picking || (wasSingle && state.multi));
     if (state.multi) {
       try {
-        if (state.target?.isConnected && !slots.some(tile => tile?.el === state.target)) {
+        if (wasSingle && state.target?.isConnected && !slots.some(tile => tile?.el === state.target)) {
           addTile(state.target);
         }
       } catch (err) {
@@ -2549,15 +2553,9 @@
       state.target = slots.find(tile => tile?.el.isConnected)?.el || null;
       syncActionButtons();
       refreshPreview();
-      setStatus('已恢复单选，重新进入拼图可继续编辑。');
+      setStatus(state.picking ? '点击选择一张图表，按 Esc 取消。' : '已切换为单图，拼图已保留。');
     }
-  };
-
-  $('layouts').onclick = event => {
-    const next = event.target.dataset.mode;
-    if (!next || next === mode || state.busy) return;
-    mode = next;
-    updateComposition();
+    clampShellPosition();
   };
   gridSize.onchange = () => {
     const previous = size;
@@ -2577,6 +2575,7 @@
   };
   $('clear-all').onclick = () => {
     slots = [];
+    lastAdded = null;
     size = 2;
     setPicking(true);
     updateComposition();
@@ -2665,6 +2664,7 @@
   }
 
   function selectTarget(el, { scrollIntoView = false, labelPrefix = null, statusMsg = null } = {}) {
+    $('layouts').hidden = false;
     state.target = el;
     state.tabCaptureCache = null;
     syncActionButtons();
@@ -2762,16 +2762,22 @@
 
   autoPickBtn.onclick = () => {
     if (state.busy) return;
-    if (state.picking) setPicking(false);
     const charts = findChartCandidates();
     if (!charts.length) {
       setStatus('当前页面未检测到较大 SVG 图表，可尝试手动选择。', 'warning');
       return;
     }
-    const currentIdx = charts.indexOf(state.target);
+    if (state.picking) setPicking(false);
+    const currentIdx = charts.indexOf(state.multi ? lastAdded?.el : state.target);
     state.autoIndex = currentIdx >= 0 ? (currentIdx + 1) % charts.length : 0;
     const chosen = charts[state.autoIndex];
     const orderText = charts.length > 1 ? `图表 ${state.autoIndex + 1}/${charts.length}` : '最新图表';
+    if (state.multi) {
+      chosen.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+      appendPickedTile(chosen);
+      showHighlight(chosen, { flash: true, labelPrefix: orderText });
+      return;
+    }
     const meta = FORMAT_META[state.format] || FORMAT_META.png;
     selectTarget(chosen, {
       scrollIntoView: true,

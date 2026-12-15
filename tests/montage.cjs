@@ -49,7 +49,12 @@ const fs = require('node:fs');
       console.log('Passed', file.suggestedFilename(), width, height);
     }
     const red = [255,0,0,255], blue = [0,0,255,255], empty = [0,0,0,0];
-    await click('#multi');
+    assert(await page.isHidden('#layouts'));
+    assert.equal(await page.locator('.pick-row button').count(), 2);
+    await click('#pick');
+    assert(await page.isVisible('#layouts'));
+    assert(await page.isHidden('#composer'));
+    await click('[data-mode=grid]');
     await click('#test0');
     await click('#pick'); // Finish picking, then resume.
     await click('#pick');
@@ -71,8 +76,8 @@ const fs = require('node:fs');
     await click('[data-bg=transparent]');
     await click('[data-pad="0"]');
     await slot(0).dragTo(slot(3));
-    await click('#multi');
-    await click('#multi');
+    await click('[data-mode=single]');
+    await click('[data-mode=grid]');
     assert.equal(await page.locator('.slot canvas').count(), 2);
     await click('#pick');
     // A virtualized page can unmount a chart between picking sessions.
@@ -118,11 +123,11 @@ const fs = require('node:fs');
     await click('.slot:nth-child(1) button');
     await page.selectOption('#grid-size', '2');
     assert.equal(await page.locator('.slot canvas').count(), 4);
-    await click('#multi');
+    await click('[data-mode=single]');
     await download(112,96,[[48,48,[0,255,0,255]]]);
     await click('#pick');
     await page.keyboard.press('Escape');
-    await click('#multi');
+    await click('[data-mode=grid]');
     await click('#clear-all');
     await page.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -222,6 +227,23 @@ const fs = require('node:fs');
     await click('[data-format=svg]');
     await download(400,100,[[100,50,red],[300,50,blue]]);
     assert.equal(await page.evaluate(() => window.captureCount), 2);
+
+    await page.setContent(['red', 'blue'].map(fill =>
+      `<svg width="100" height="80"><rect width="100%" height="100%" fill="${fill}"/></svg>`
+    ).join(' '));
+    await page.evaluate(() => localStorage.clear());
+    await page.addScriptTag({path: 'svg-png-extension/content.js'});
+    await click('#auto-pick');
+    assert(await page.isVisible('#layouts'));
+    assert.equal(await page.getAttribute('[data-mode=single]', 'aria-pressed'), 'true');
+    await click('[data-scale="1"]');
+    await click('[data-pad="0"]');
+    await download(100,80,[[50,40,blue]]);
+    await click('#auto-pick');
+    await download(100,80,[[50,40,red]]);
+    await click('[data-mode=row]');
+    await click('#auto-pick');
+    await download(200,80,[[50,40,red],[150,40,blue]]);
   } finally {
     await browser.close();
   }
