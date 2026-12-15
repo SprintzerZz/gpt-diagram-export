@@ -2281,11 +2281,27 @@
       tile.canvas.width = el.width;
       tile.canvas.height = el.height;
       tile.canvas.getContext('2d').drawImage(el, 0, 0);
+    } else {
+      // Start a fresh capture for each pick, even when the DOM node is reused.
+      // Keep the source at export resolution, independently of the thumbnail.
+      let scale = Math.max(state.scale, window.devicePixelRatio);
+      while (scale > 1 && (w * h * scale * scale > MAX_CANVAS_PIXELS ||
+        Math.max(w, h) * scale > MAX_CANVAS_EDGE)) {
+        scale = Math.max(1, Math.floor(scale - 1));
+      }
+      tile.snapshot = renderToRasterBlob(el, { scale, padding: 0, bg: 'transparent' })
+        .then(({ blob }) => ({ blob }), error => ({ error }));
     }
     return tile;
   }
 
-  async function tileImage(tile, scale, forPreview) {
+  async function snapshotBlob(tile) {
+    const { blob, error } = await tile.snapshot;
+    if (error) throw error;
+    return blob;
+  }
+
+  async function tileImage(tile) {
     if (tile.canvas) return tile.canvas;
     if (tile.svgText) {
       const img = new Image();
@@ -2293,15 +2309,7 @@
       await img.decode();
       return img;
     }
-    if (!tile.el.isConnected && tile.fallback) return createImageBitmap(tile.fallback);
-    const { blob } = await renderToRasterBlob(tile.el, {
-      scale, padding: 0, bg: 'transparent', forPreview
-    });
-    if (!tile.fallback || scale > tile.fallbackScale) {
-      tile.fallback = blob;
-      tile.fallbackScale = scale;
-    }
-    return createImageBitmap(blob);
+    return createImageBitmap(await snapshotBlob(tile));
   }
 
   // A composition snapshots the slot order for each asynchronous render.
@@ -2313,7 +2321,7 @@
     }
 
     get isConnected() {
-      return this.slots.every(tile => !tile || tile.svgText || tile.canvas || tile.fallback || tile.el.isConnected);
+      return this.slots.some(Boolean);
     }
 
     layout() {
@@ -2366,7 +2374,7 @@
         const tileScale = forPreview ? Math.max(scale, Math.min(2, 120 / Math.max(w, h))) : scale;
         const bitmap = forPreview && tile.thumbReady
           ? tile.thumb
-          : await tileImage(tile, tileScale, forPreview);
+          : await tileImage(tile);
         try {
           const left = Math.round(x * scale);
           const top = Math.round(y * scale);
@@ -2397,8 +2405,11 @@
       if (BG_COLORS[bg]) parts.push(`<rect width="100%" height="100%" fill="${BG_COLORS[bg]}"/>`);
       for (const { tile, x, y } of tiles) {
         // Isolate each SVG's IDs, gradients and styles from its neighbours.
-        const svgText = tile.svgText ?? (await buildStandaloneSvg(tile.el, { bg: 'transparent', padding: 0 })).svgText;
-        const src = await blobToDataUrl(new Blob([svgText], { type: 'image/svg+xml' }));
+        const src = tile.snapshot
+          ? await blobToDataUrl(await snapshotBlob(tile))
+          : tile.canvas
+            ? tile.canvas.toDataURL()
+            : await blobToDataUrl(new Blob([tile.svgText], { type: 'image/svg+xml' }));
         parts.push(`<image x="${padding + x}" y="${padding + y}" width="${tile.w}" height="${tile.h}" href="${src}"/>`);
       }
       parts.push('</svg>');

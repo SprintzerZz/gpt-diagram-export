@@ -19,6 +19,11 @@ const fs = require('node:fs');
         async write([item]) {
           const image = await createImageBitmap(await item.getType('image/png'));
           window.copiedSize = [image.width, image.height];
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width;
+          canvas.height = image.height;
+          canvas.getContext('2d').drawImage(image, 0, 0);
+          window.copied = canvas;
           image.close();
         }
       }});
@@ -165,6 +170,58 @@ const fs = require('node:fs');
       if (mode === 'row') await download(392,96,[[48,48,red],[340,48,blue]]);
       else await download(104,384,[[52,48,red],[52,336,blue]]);
     }
+    // Two states of one iframe must survive a later redraw and a scale change.
+    await click('#clear-all');
+    await click('[data-mode=row]');
+    await click('[data-pad="0"]');
+    await click('[data-scale="1"]');
+    await page.evaluate(() => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:absolute;left:20px;top:150px;width:200px;height:100px;border:0';
+      document.body.append(frame);
+      window.frameColor = 'red';
+      window.captureCount = 0;
+      window.chrome.runtime = {sendMessage: async () => {
+        window.captureCount++;
+        const shot = document.createElement('canvas');
+        shot.width = innerWidth;
+        shot.height = innerHeight;
+        const ctx = shot.getContext('2d');
+        ctx.fillStyle = window.frameColor;
+        ctx.fillRect(0,0,innerWidth,innerHeight);
+        return {ok:true, dataUrl:shot.toDataURL()};
+      }};
+      window.copied = null;
+    });
+    await page.mouse.click(100,200);
+    await page.waitForFunction(() => document.querySelector('#local-svg-png-host').shadowRoot
+      .querySelector('#preview-img').naturalWidth === 300);
+    await click('#pick');
+    await page.evaluate(() => { window.frameColor = 'blue'; });
+    await click('#pick');
+    await page.mouse.click(100,200);
+    await page.waitForFunction(() => document.querySelector('#local-svg-png-host').shadowRoot
+      .querySelector('#preview-img').naturalWidth === 420);
+    await click('#pick');
+    const preview = await page.evaluate(() => {
+      const img = document.querySelector('#local-svg-png-host').shadowRoot.querySelector('#preview-img');
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img,0,0);
+      return [105,315].map(x => [...ctx.getImageData(x,50,1,1).data]);
+    });
+    assert.deepEqual(preview, [red,blue]);
+    await page.evaluate(() => { window.frameColor = 'lime'; });
+    await click('[data-scale="2"]');
+    await click('#copy');
+    await page.waitForFunction(() => window.copied);
+    assert.deepEqual(await page.evaluate(() => [200,600].map(x =>
+      [...window.copied.getContext('2d').getImageData(x,100,1,1).data])), preview);
+    await download(800,200,[[200,100,red],[600,100,blue]]);
+    await click('[data-format=svg]');
+    await download(400,100,[[100,50,red],[300,50,blue]]);
+    assert.equal(await page.evaluate(() => window.captureCount), 2);
   } finally {
     await browser.close();
   }
