@@ -173,6 +173,7 @@
     picking: false,
     busy: false,
     target: null,
+    multi: false,
     hovered: null,
     hoverStack: [],
     scopeAdjusted: false,
@@ -189,32 +190,37 @@
   document.documentElement.append(host);
   const root = host.attachShadow({ mode: 'open' });
 
+  const photosIcon = `<svg class="photos" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.5 5.5h11a5 5 0 0 1 5 5v6" transform="translate(0 -3)"/>
+      <rect x="2" y="6.5" width="16" height="14.5" rx="3.5"/>
+      <circle cx="6.5" cy="11" r="1.45" fill="currentColor" stroke="none"/>
+      <path d="m3 19 4-4 2.5 2 4.5-5 4 4"/>
+    </svg>`;
+
   root.innerHTML = `
 <style>
   :host {
     all: initial;
     --bg-surface: rgba(255, 255, 255, 0.92);
     --bg-elevated: #f8fafc;
-    --bg-control: #f1f5f9;
-    --bg-control-hover: #e2e8f0;
-    --bg-active: #ffffff;
     --border-subtle: rgba(15, 23, 42, 0.10);
     --border-strong: rgba(15, 23, 42, 0.16);
     --text-primary: #0f172a;
     --text-secondary: #475569;
     --text-muted: #64748b;
     --accent: #3b82f6;
-    --accent-hover: #2563eb;
     --accent-soft: rgba(59, 130, 246, 0.12);
-    --accent-ring: rgba(59, 130, 246, 0.30);
     --success: #10b981;
     --success-bg: rgba(16, 185, 129, 0.12);
     --warning: #d97706;
     --warning-bg: rgba(245, 158, 11, 0.12);
     --error: #ef4444;
     --error-bg: rgba(239, 68, 68, 0.11);
-    --shadow-panel: 0 12px 32px -4px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
-    --shadow-fab: 0 8px 24px -4px rgba(37, 99, 235, 0.36), 0 2px 8px rgba(15, 23, 42, 0.12);
+    --fab-bg: rgba(250, 250, 252, 0.76);
+    --fab-hover: rgba(255, 255, 255, 0.9);
+    --fab-ink: #1c1c1e;
+    --fab-blue: #007aff;
+    --fab-rim: rgba(255, 255, 255, 0.95);
     --checker-a: #e2e8f0;
     --checker-b: #f8fafc;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
@@ -224,26 +230,24 @@
   :host([data-theme="dark"]) {
     --bg-surface: rgba(24, 24, 27, 0.90);
     --bg-elevated: #27272a;
-    --bg-control: rgba(255, 255, 255, 0.07);
-    --bg-control-hover: rgba(255, 255, 255, 0.12);
-    --bg-active: #3f3f46;
     --border-subtle: rgba(255, 255, 255, 0.10);
     --border-strong: rgba(255, 255, 255, 0.18);
     --text-primary: #f4f4f5;
     --text-secondary: #a1a1aa;
     --text-muted: #71717a;
     --accent: #3b82f6;
-    --accent-hover: #60a5fa;
     --accent-soft: rgba(59, 130, 246, 0.20);
-    --accent-ring: rgba(96, 165, 250, 0.35);
     --success: #34d399;
     --success-bg: rgba(52, 211, 153, 0.14);
     --warning: #fbbf24;
     --warning-bg: rgba(251, 191, 36, 0.14);
     --error: #f87171;
     --error-bg: rgba(248, 113, 113, 0.14);
-    --shadow-panel: 0 16px 40px -6px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
-    --shadow-fab: 0 10px 26px -4px rgba(37, 99, 235, 0.45), 0 2px 10px rgba(0, 0, 0, 0.45);
+    --fab-bg: rgba(48, 48, 51, 0.78);
+    --fab-hover: rgba(64, 64, 68, 0.9);
+    --fab-ink: #fafafa;
+    --fab-blue: #54aaff;
+    --fab-rim: rgba(255, 255, 255, 0.18);
     --checker-a: #3f3f46;
     --checker-b: #27272a;
     color-scheme: dark;
@@ -307,36 +311,55 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Collapsed floating pill */
+  /* Collapsed toolbar button */
   #fab {
     display: none;
     align-items: center;
-    gap: 7px;
-    height: 38px;
-    padding: 0 13px 0 10px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    gap: 5px;
+    height: 40px;
+    padding: 0 15px 0 13px;
+    border: 1px solid var(--fab-rim);
     border-radius: 999px;
-    background: linear-gradient(135deg, #0ea5e9 0%, #3b82f6 52%, #4f46e5 100%);
-    color: #ffffff;
-    font: 600 12.5px/1 inherit;
+    background: var(--fab-bg);
+    backdrop-filter: blur(20px) saturate(165%);
+    color: var(--fab-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.25px;
+    line-height: 1;
+    white-space: nowrap;
     cursor: pointer;
-    box-shadow: var(--shadow-fab);
-    transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 150ms ease;
+    touch-action: none;
+    box-shadow: inset 0 1px 0 var(--fab-rim), 0 0 0 1px rgba(0, 0, 0, 0.055),
+      0 3px 12px rgba(0, 0, 0, 0.10);
+    transition: background-color 150ms ease;
   }
 
   #fab:hover {
-    transform: translateY(-1px);
-    filter: brightness(1.06);
+    background: var(--fab-hover);
   }
 
   #fab:active {
-    transform: scale(0.97);
+    background: var(--fab-bg);
+    filter: brightness(0.94);
   }
 
-  #fab svg {
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
+  #fab:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  #fab .photos {
+    color: var(--fab-blue);
+    margin-right: 3px;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    #fab, #fab:hover {
+      background: var(--bg-elevated);
+      backdrop-filter: none;
+    }
   }
 
   #shell.collapsed #fab {
@@ -349,169 +372,158 @@
 
   /* Expanded panel */
   #panel {
-    width: 296px;
-    background: var(--bg-surface);
+    --surface: rgba(245, 245, 247, 0.86);
+    --group: rgba(255, 255, 255, 0.84);
+    --track: rgba(118, 118, 128, 0.12);
+    --selected: #fff;
+    --text-primary: var(--fab-ink);
+    --text-secondary: #626267;
+    --accent: #0069df;
+    --accent-soft: rgba(0, 122, 255, 0.11);
+    width: min(330px, calc(100vw - 28px));
+    background: var(--surface);
     color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
-    border-radius: 16px;
-    box-shadow: var(--shadow-panel);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    border: 1px solid var(--fab-rim);
+    border-radius: 25px;
+    box-shadow: inset 0 1px var(--fab-rim), 0 0 0 1px rgb(0 0 0 / 5%), 0 10px 36px rgb(0 0 0 / 13%);
+    backdrop-filter: blur(28px) saturate(160%);
     overflow: hidden;
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.4;
   }
 
-  /* Header */
-  #header {
+  :host([data-theme="dark"]) #panel {
+    --surface: rgba(32, 32, 35, 0.88);
+    --group: rgba(65, 65, 69, 0.72);
+    --track: rgba(0, 0, 0, 0.26);
+    --selected: #636366;
+    --text-secondary: #c3c3c8;
+    --accent: var(--fab-blue);
+    --accent-soft: rgba(10, 132, 255, 0.19);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    #panel { background: var(--bg-elevated); backdrop-filter: none; }
+  }
+
+  #panel button, #panel select { font-family: inherit; }
+  #panel button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  #header, .brand {
     display: flex;
     align-items: center;
+    gap: 8px;
+  }
+
+  #header {
     justify-content: space-between;
-    padding: 11px 12px 10px 13px;
-    border-bottom: 1px solid var(--border-subtle);
+    padding: 14px 15px 12px 18px;
     cursor: grab;
     touch-action: none;
   }
 
-  #header:active {
-    cursor: grabbing;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .logo {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    background: linear-gradient(135deg, #0ea5e9 0%, #3b82f6 55%, #4f46e5 100%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    flex-shrink: 0;
-    box-shadow: 0 2px 6px rgba(59, 130, 246, 0.32);
-  }
-
-  .logo svg {
-    width: 13px;
-    height: 13px;
-  }
-
-  .title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .title {
-    font-weight: 650;
-    font-size: 13px;
-    letter-spacing: -0.01em;
-    color: var(--text-primary);
-  }
-
-  .pill-local {
-    font-size: 10px;
-    font-weight: 600;
-    padding: 1.5px 6px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    letter-spacing: 0.02em;
-  }
+  #header:active { cursor: grabbing; }
+  .brand .photos { color: var(--fab-blue); width: 22px; height: 22px; }
+  .title { font-size: 16px; font-weight: 600; letter-spacing: -0.3px; }
 
   .icon-btn {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: none;
-    border-radius: 8px;
-    background: transparent;
+    border-radius: 50%;
+    background: var(--track);
     color: var(--text-secondary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
   }
 
-  .icon-btn:hover {
-    background: var(--bg-control);
-    color: var(--text-primary);
-  }
+  .icon-btn:hover { color: var(--text-primary); }
+  .icon-btn svg { width: 17px; height: 17px; }
 
-  .icon-btn svg {
-    width: 15px;
-    height: 15px;
-  }
-
-  /* Body */
   #body {
-    padding: 12px 13px 13px;
+    max-height: calc(100dvh - 160px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    padding: 0 14px 14px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
 
+  #body > * { flex-shrink: 0; }
+
   /* Pick row */
+  #multi.active { color: var(--accent); background: var(--accent-soft); }
+  #composer { font-size: 11px; color: var(--text-secondary); }
+  #composer .setting-row { margin-bottom: 6px; }
+  #composer select { background: var(--track); color: var(--text-primary); border: none; border-radius: 10px; padding: 6px; }
+  #slots {
+    display: grid;
+    gap: 5px;
+    max-height: 146px;
+    overflow: auto;
+    padding: 2px;
+    margin-bottom: 5px;
+  }
+  .slot {
+    position: relative;
+    height: 62px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 7px;
+    background: var(--bg-elevated);
+    display: grid;
+    place-items: center;
+  }
+  .slot[draggable=true] { cursor: grab; border-style: solid; }
+  .slot.over { border-color: var(--accent); background: var(--accent-soft); }
+  .slot canvas { max-width: 90%; max-height: 44px; pointer-events: none; }
+  .slot span { position: absolute; top: 2px; left: 5px; }
+  .slot button {
+    position: absolute;
+    right: 1px;
+    top: 1px;
+    border: none;
+    border-radius: 50%;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    cursor: pointer;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+  }
   .pick-row {
     display: flex;
     gap: 7px;
   }
 
   .btn {
-    font: 500 12.5px/1 inherit;
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-    height: 34px;
-    padding: 0 11px;
+    font-size: 13px;
+    font-weight: 500;
+    border: 0;
+    border-radius: 999px;
+    height: 36px;
+    padding: 0 12px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     cursor: pointer;
-    background: var(--bg-elevated);
+    background: var(--group);
     color: var(--text-primary);
-    transition: all 140ms ease;
+    transition: filter 120ms ease;
     white-space: nowrap;
   }
 
-  .btn svg {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: var(--bg-control-hover);
-    border-color: var(--border-strong);
-  }
-
-  .btn:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  #pick {
-    flex: 1;
-    font-weight: 600;
-  }
-
-  #pick.active {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-ring);
-  }
+  .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .btn:hover:not(:disabled) { filter: brightness(0.95); }
+  .btn:active:not(:disabled) { filter: brightness(0.88); }
+  .btn:disabled { cursor: not-allowed; }
+  #pick { flex: 1; font-weight: 600; }
+  #pick, #auto-pick { color: var(--accent); }
+  #pick.active { background: var(--accent-soft); }
 
   .pulse-dot {
     width: 7px;
@@ -536,7 +548,7 @@
   }
 
   #auto-pick {
-    width: 34px;
+    width: 36px;
     padding: 0;
     flex-shrink: 0;
   }
@@ -547,9 +559,8 @@
     flex-direction: column;
     gap: 6px;
     padding: 8px;
-    border-radius: 11px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-subtle);
+    border-radius: 17px;
+    background: var(--group);
   }
 
   #preview-wrap.visible {
@@ -611,9 +622,9 @@
 
   /* Settings */
   .settings {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    padding: 2px 11px;
+    border-radius: 17px;
+    background: var(--group);
   }
 
   .setting-row {
@@ -621,61 +632,47 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    transition: opacity 140ms ease;
   }
 
-  .setting-row.row-muted {
-    opacity: 0.42;
-    pointer-events: none;
-  }
-
-  #format-group .seg-btn {
-    padding: 0 7px;
-    font-size: 11px;
-  }
-
-  .setting-label {
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--text-secondary);
-    flex-shrink: 0;
-  }
+  .settings .setting-row { padding: 7px 0; }
+  .settings .setting-row + .setting-row { border-top: 1px solid var(--border-subtle); }
+  .setting-row.row-muted { opacity: 0.42; pointer-events: none; }
+  .setting-label { font-size: 13px; flex: 0 0 32px; }
 
   .segmented {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    padding: 2.5px;
-    border-radius: 9px;
-    background: var(--bg-control);
-    border: 1px solid var(--border-subtle);
-    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--track);
   }
+
+  .settings .segmented { flex: 1; }
+  .settings .seg-btn { flex: 1 0 auto; padding: 0 3px; }
+  #format-group .seg-btn { font-size: 11px; }
 
   .seg-btn {
     border: none;
     background: transparent;
-    color: var(--text-secondary);
-    font: 500 11.5px/1 inherit;
-    height: 24px;
-    padding: 0 8px;
-    border-radius: 6.5px;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    height: 25px;
+    padding: 0 9px;
+    border-radius: 7px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
-    transition: all 120ms ease;
     white-space: nowrap;
   }
 
-  .seg-btn:hover:not(.active) {
-    color: var(--text-primary);
-  }
-
+  .seg-btn:hover:not(.active) { color: var(--accent); }
   .seg-btn.active {
-    background: var(--bg-active);
-    color: var(--text-primary);
+    background: var(--selected);
     font-weight: 600;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 14%), 0 0 0 0.5px rgb(0 0 0 / 4%);
   }
 
   .swatch {
@@ -703,64 +700,28 @@
   #actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: 2px;
+    gap: 9px;
   }
 
-  .btn-primary {
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-    color: #ffffff;
-    font-weight: 600;
-    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
-  }
+  #actions .btn { height: 40px; font-weight: 600; font-size: 14px; }
+  .btn-primary { background: #0075ee; color: white; }
+  .btn-primary.copied { background: #18864a; }
+  .btn-secondary { color: var(--accent); background: var(--accent-soft); }
+  #actions .btn:disabled { background: var(--track); color: var(--text-secondary); }
 
-  .btn-primary:hover:not(:disabled) {
-    background: linear-gradient(135deg, #1d4ed8 0%, #4338ca 100%);
-    border-color: rgba(255, 255, 255, 0.22);
-    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.36);
-  }
-
-  .btn-primary.copied {
-    background: linear-gradient(135deg, #059669 0%, #10b981 100%);
-    box-shadow: 0 3px 10px rgba(16, 185, 129, 0.30);
-  }
-
-  .btn-secondary {
-    font-weight: 600;
-  }
-
-  /* Status bar */
   #status {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 7px 9px;
-    border-radius: 9px;
-    background: var(--bg-control);
+    text-align: center;
+    padding: 0 4px;
     color: var(--text-secondary);
     font-size: 11.5px;
     line-height: 1.42;
     overflow-wrap: anywhere;
-    transition: background 150ms ease, color 150ms ease;
+    border-radius: 9px;
   }
 
-  #status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--text-muted);
-    margin-top: 5px;
-    flex-shrink: 0;
-  }
-
-  #status[data-tone="info"] #status-dot { background: var(--accent); }
   #status[data-tone="success"] { background: var(--success-bg); color: var(--success); }
-  #status[data-tone="success"] #status-dot { background: var(--success); }
   #status[data-tone="warning"] { background: var(--warning-bg); color: var(--warning); }
-  #status[data-tone="warning"] #status-dot { background: var(--warning); }
   #status[data-tone="error"] { background: var(--error-bg); color: var(--error); }
-  #status[data-tone="error"] #status-dot { background: var(--error); }
 
   .spin {
     animation: spin 0.9s linear infinite;
@@ -774,28 +735,20 @@
 <div id="outline"><span id="outline-badge"></span></div>
 
 <div id="shell">
-  <button id="fab" type="button" title="展开 SVG 转 PNG 工具">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="4"/>
-      <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none"/>
-      <path d="M5 17l5-5 3.5 3.5L19 10"/>
+  <button id="fab" type="button" title="展开 SVG 转 PNG 工具" aria-label="展开 SVG 转 PNG 工具">
+    ${photosIcon}
+    <span>SVG</span>
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 8h12m-5-5 5 5-5 5"/>
     </svg>
-    <span>SVG → PNG</span>
+    <span>PNG</span>
   </button>
 
-  <div id="panel" role="region" aria-label="SVG 转 PNG 本地工具">
+  <div id="panel" role="region" aria-labelledby="panel-title">
     <div id="header" title="按住拖动面板位置">
       <div class="brand">
-        <div class="logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="4"/>
-            <path d="M6 16.5l4.2-4.5 3.2 3.2L18 9.5"/>
-          </svg>
-        </div>
-        <div class="title-wrap">
-          <span class="title">SVG 转 PNG</span>
-          <span class="pill-local">本地</span>
-        </div>
+        ${photosIcon}
+        <span class="title" id="panel-title">SVG 转 PNG/JPG/WebP/Base64</span>
       </div>
       <button id="collapse" class="icon-btn" type="button" title="收起为悬浮球" aria-label="收起面板">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
@@ -814,6 +767,7 @@
           </svg>
           <span id="pick-label">选择页面图表</span>
         </button>
+        <button id="multi" class="btn" type="button" aria-pressed="false">多选拼图</button>
         <button id="auto-pick" class="btn" type="button" title="自动定位最新图表（多次点击可切换）" aria-label="自动定位页面图表">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/>
@@ -822,6 +776,19 @@
         </button>
       </div>
 
+      <div id="composer" hidden>
+        <div class="setting-row">
+          <div class="segmented" id="layouts" role="group" aria-label="拼图布局">
+            <button class="seg-btn" data-mode="row">横拼</button>
+            <button class="seg-btn" data-mode="column">竖拼</button>
+            <button class="seg-btn" data-mode="grid">宫格</button>
+          </div>
+          <select id="grid-size" aria-label="宫格大小"></select>
+          <button class="seg-btn" id="clear-all">清空</button>
+        </div>
+        <div id="slots"></div>
+        <span id="slot-count"></span> · 拖动换位，点击 × 移除
+      </div>
       <div id="preview-wrap">
         <div class="preview-stage">
           <img id="preview-img" alt="已选图表预览" />
@@ -892,8 +859,7 @@
         </button>
       </div>
 
-      <div id="status" data-tone="idle">
-        <span id="status-dot" aria-hidden="true"></span>
+      <div id="status" role="status" data-tone="idle">
         <span id="status-text">点击「选择页面图表」或右侧星标快速定位。</span>
       </div>
     </div>
@@ -981,6 +947,8 @@
   }
 
   function syncActionButtons() {
+    $('composer').inert = state.busy;
+    if (state.busy && state.multi && state.picking) setPicking(false);
     const hasValidTarget = Boolean(state.target && state.target.isConnected);
     copyBtn.disabled = !hasValidTarget || state.busy;
     saveBtn.disabled = !hasValidTarget || state.busy;
@@ -1203,17 +1171,17 @@
       if (isInHost(rootSvg)) return null;
       const r = rootSvg.getBoundingClientRect();
       // Ignore tiny inline icon/arrow SVGs (e.g. 14x14 down-arrow inside an HTML diagram card)
-      if (r.width < 36 && r.height < 36) return null;
+      if (!state.multi && r.width < 36 && r.height < 36) return null;
       return rootSvg;
     }
     if (isSvgImgElement(node)) {
       const r = node.getBoundingClientRect();
-      if (r.width < 36 && r.height < 36) return null;
+      if (!state.multi && r.width < 36 && r.height < 36) return null;
       return node;
     }
     if (node instanceof HTMLCanvasElement) {
       const r = node.getBoundingClientRect();
-      if (r.width < 48 || r.height < 48) return null;
+      if (!state.multi && (r.width < 48 || r.height < 48)) return null;
       return node;
     }
     return null;
@@ -1404,10 +1372,13 @@
 
   function setPicking(active) {
     state.picking = active;
+    state.scopeAdjusted = false;
     state.hovered = null;
     state.hoverStack = [];
     pickBtn.classList.toggle('active', active);
-    pickLabelEl.textContent = active ? '点击页面图表 (Esc 取消)' : '选择页面图表';
+    pickLabelEl.textContent = state.multi
+      ? (active ? '完成点选' : '继续添加')
+      : (active ? '点击选择 (Esc)' : '选择页面图表');
     updatePickCursor(active);
     if (!active) {
       showHighlight(null);
@@ -1416,6 +1387,7 @@
 
   // --- SVG Measurement & Serialization ---
   function measureTarget(el) {
+    if (el instanceof Montage) return el.layout();
     if (!el || !el.isConnected) {
       throw new Error('图表已变化或被移除，请重新选择');
     }
@@ -1460,8 +1432,7 @@
     return { w, h };
   }
 
-  function computeLayout(el, scale, padding) {
-    const { w, h } = measureTarget(el);
+  function computeLayout(el, scale, padding, { w, h } = measureTarget(el)) {
     const drawW = Math.max(1, Math.round(w * scale));
     const drawH = Math.max(1, Math.round(h * scale));
     const padPx = Math.max(0, Math.round(padding * scale));
@@ -1987,6 +1958,7 @@
   }
 
   async function buildStandaloneSvg(el, { bg = state.bg, padding = state.padding } = {}) {
+    if (el instanceof Montage) return el.svg(bg, padding);
     const { w, h } = measureTarget(el);
     const outW = Math.max(1, Math.round(w));
     const outH = Math.max(1, Math.round(h));
@@ -2100,6 +2072,7 @@
     el,
     { scale = state.scale, bg = state.bg, padding = state.padding, mime = 'image/png', quality, forPreview = false } = {}
   ) {
+    if (el instanceof Montage) return el.raster({ scale, bg, padding, mime, quality, forPreview });
     // Direct <canvas> target
     if (el instanceof HTMLCanvasElement) {
       const layout = computeLayout(el, scale, padding);
@@ -2296,6 +2269,308 @@
     }
   }
 
+  // Page virtualization can detach previously picked charts while the user scrolls.
+  function makeTile(el) {
+    const { w, h } = measureTarget(el);
+    const tile = { el, w, h, thumb: document.createElement('canvas') };
+    if (el instanceof SVGElement) {
+      tile.svgText = serializeSvgToBlobUrl(el, { w, h, drawW: w, drawH: h }).cleanXml;
+    } else if (el instanceof HTMLCanvasElement) {
+      // A chart may redraw in the same canvas between two picks.
+      tile.canvas = document.createElement('canvas');
+      tile.canvas.width = el.width;
+      tile.canvas.height = el.height;
+      tile.canvas.getContext('2d').drawImage(el, 0, 0);
+    }
+    return tile;
+  }
+
+  async function tileImage(tile, scale, forPreview) {
+    if (tile.canvas) return tile.canvas;
+    if (tile.svgText) {
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(tile.svgText);
+      await img.decode();
+      return img;
+    }
+    if (!tile.el.isConnected && tile.fallback) return createImageBitmap(tile.fallback);
+    const { blob } = await renderToRasterBlob(tile.el, {
+      scale, padding: 0, bg: 'transparent', forPreview
+    });
+    if (!tile.fallback || scale > tile.fallbackScale) {
+      tile.fallback = blob;
+      tile.fallbackScale = scale;
+    }
+    return createImageBitmap(blob);
+  }
+
+  // A composition snapshots the slot order for each asynchronous render.
+  class Montage {
+    constructor(slots, mode, size) {
+      this.slots = slots.slice();
+      this.mode = mode;
+      this.size = size;
+    }
+
+    get isConnected() {
+      return this.slots.every(tile => !tile || tile.svgText || tile.canvas || tile.fallback || tile.el.isConnected);
+    }
+
+    layout() {
+      const tiles = [];
+      this.slots.forEach((tile, index) => {
+        if (tile) tiles.push({ tile, index, w: tile.w, h: tile.h });
+      });
+      const cellW = Math.max(...tiles.map(t => t.w));
+      const cellH = Math.max(...tiles.map(t => t.h));
+      let w = cellW, h = cellH;
+      if (this.mode === 'grid') {
+        w *= this.size;
+        h *= this.size;
+      } else if (this.mode === 'row') w = 0;
+      else h = 0;
+
+      for (const tile of tiles) {
+        tile.x = (cellW - tile.w) / 2;
+        tile.y = (cellH - tile.h) / 2;
+        if (this.mode === 'row') {
+          tile.x = w;
+          w += tile.w;
+        } else if (this.mode === 'column') {
+          tile.y = h;
+          h += tile.h;
+        } else {
+          tile.x += (tile.index % this.size) * cellW;
+          tile.y += Math.floor(tile.index / this.size) * cellH;
+        }
+      }
+      return { w, h, tiles };
+    }
+
+    async raster({ scale, bg, padding, mime, quality, forPreview }) {
+      const geometry = this.layout();
+      const layout = computeLayout(this, scale, padding, geometry);
+      const canvas = document.createElement('canvas');
+      canvas.width = layout.canvasW;
+      canvas.height = layout.canvasH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('无法创建画布，请降低倍率');
+      const color = resolveBgColor(bg, mime);
+      if (color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      const seq = state.previewSeq;
+      for (const { tile, index, x, y, w, h } of geometry.tiles) {
+        if (forPreview && seq !== state.previewSeq) throw new Error('预览已更新');
+        const tileScale = forPreview ? Math.max(scale, Math.min(2, 120 / Math.max(w, h))) : scale;
+        const bitmap = forPreview && tile.thumbReady
+          ? tile.thumb
+          : await tileImage(tile, tileScale, forPreview);
+        try {
+          const left = Math.round(x * scale);
+          const top = Math.round(y * scale);
+          ctx.drawImage(bitmap, layout.padPx + left, layout.padPx + top,
+            Math.max(1, Math.round((x + w) * scale) - left),
+            Math.max(1, Math.round((y + h) * scale) - top));
+          if (forPreview && !tile.thumbReady && seq === state.previewSeq) {
+            const thumb = tile.thumb;
+            thumb.width = Math.max(1, Math.round(w * tileScale));
+            thumb.height = Math.max(1, Math.round(h * tileScale));
+            thumb.getContext('2d').drawImage(bitmap, 0, 0, thumb.width, thumb.height);
+            tile.thumbReady = true;
+          }
+        } finally {
+          bitmap.close?.();
+        }
+      }
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, mime, quality));
+      if (!blob) throw new Error('拼图编码失败');
+      return { blob, layout };
+    }
+
+    async svg(bg, padding) {
+      const { w, h, tiles } = this.layout();
+      const width = Math.max(1, Math.round(w)) + padding * 2;
+      const height = Math.max(1, Math.round(h)) + padding * 2;
+      const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`];
+      if (BG_COLORS[bg]) parts.push(`<rect width="100%" height="100%" fill="${BG_COLORS[bg]}"/>`);
+      for (const { tile, x, y } of tiles) {
+        // Isolate each SVG's IDs, gradients and styles from its neighbours.
+        const svgText = tile.svgText ?? (await buildStandaloneSvg(tile.el, { bg: 'transparent', padding: 0 })).svgText;
+        const src = await blobToDataUrl(new Blob([svgText], { type: 'image/svg+xml' }));
+        parts.push(`<image x="${padding + x}" y="${padding + y}" width="${tile.w}" height="${tile.h}" href="${src}"/>`);
+      }
+      parts.push('</svg>');
+      return { svgText: parts.join(''), width, height };
+    }
+  }
+
+  const slotsEl = $('slots');
+  const gridSize = $('grid-size');
+  let slots = [];
+  let mode = 'grid';
+  let size = 2;
+  let dragIndex = null;
+
+  function updateComposition(addedIndex = -1) {
+    dragIndex = null;
+    const count = slots.filter(Boolean).length;
+    if (mode !== 'grid') slots = slots.filter(Boolean);
+    else {
+      size = Math.max(size, Math.ceil(Math.sqrt(count)));
+      while (slots.length < size * size) slots.push(null);
+    }
+    state.target = count ? new Montage(slots, mode, size) : null;
+    $('slot-count').textContent = `已选 ${count} 张`;
+    $('layouts').querySelectorAll('button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+    gridSize.hidden = mode !== 'grid';
+    gridSize.replaceChildren();
+    for (let n = Math.max(2, Math.ceil(Math.sqrt(count))); n <= Math.max(6, size); n++) {
+      gridSize.add(new Option(`${n}×${n}`, String(n), false, n === size));
+    }
+    slotsEl.style.gridAutoFlow = mode === 'row' ? 'column' : 'row';
+    slotsEl.style.gridAutoColumns = 'minmax(56px, 1fr)';
+    slotsEl.style.gridTemplateColumns = mode === 'grid' ? `repeat(${size}, minmax(56px, 1fr))` : 'none';
+    const { scrollTop, scrollLeft } = slotsEl;
+    slotsEl.replaceChildren();
+    slots.forEach((tile, index) => {
+      const cell = document.createElement('div');
+      cell.className = 'slot';
+      cell.innerHTML = `<span>${index + 1}</span>`;
+      if (tile) {
+        cell.draggable = true;
+        const remove = document.createElement('button');
+        remove.textContent = '×';
+        remove.title = `移除第 ${index + 1} 张`;
+        remove.setAttribute('aria-label', remove.title);
+        remove.onclick = () => {
+          if (state.busy) return;
+          slots[index] = null;
+          updateComposition();
+        };
+        cell.append(tile.thumb, remove);
+        cell.ondragstart = event => {
+          dragIndex = index;
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', String(index + 1));
+        };
+        cell.ondragend = () => {
+          dragIndex = null;
+          slotsEl.querySelectorAll('.over').forEach(node => node.classList.remove('over'));
+        };
+      }
+      cell.ondragover = event => {
+        if (dragIndex === null) return;
+        event.preventDefault();
+        cell.classList.add('over');
+      };
+      cell.ondragleave = event => {
+        if (!cell.contains(event.relatedTarget)) cell.classList.remove('over');
+      };
+      cell.ondrop = event => {
+        if (dragIndex === null) return;
+        event.preventDefault();
+        [slots[index], slots[dragIndex]] = [slots[dragIndex], slots[index]];
+        updateComposition();
+      };
+      slotsEl.append(cell);
+    });
+    slotsEl.scrollTo(scrollLeft, scrollTop);
+    if (addedIndex >= 0) {
+      const cell = slotsEl.children[addedIndex].getBoundingClientRect();
+      const area = slotsEl.getBoundingClientRect();
+      slotsEl.scrollBy(
+        Math.min(0, cell.left - area.left) + Math.max(0, cell.right - area.left - slotsEl.clientWidth),
+        Math.min(0, cell.top - area.top) + Math.max(0, cell.bottom - area.top - slotsEl.clientHeight)
+      );
+    }
+    syncActionButtons();
+    refreshPreview();
+    clampShellPosition();
+    setStatus(state.picking ? '每次点选都会添加一张，按 Esc 结束。' :
+      count ? '可拖动换位，或继续添加图标。' : '点击「继续添加」选择图标。', 'info');
+  }
+
+  function addTile(el) {
+    const tile = makeTile(el);
+    const empty = mode === 'grid' ? slots.indexOf(null) : -1;
+    const index = empty < 0 ? slots.length : empty;
+    slots[index] = tile;
+    return index;
+  }
+
+  function appendPickedTile(el) {
+    if (state.busy) return;
+    let index;
+    try {
+      index = addTile(el);
+    } catch (err) {
+      setStatus(err.message, 'error');
+      return;
+    }
+    updateComposition(index);
+  }
+
+  $('multi').onclick = () => {
+    if (state.busy) return;
+    state.multi = !state.multi;
+    $('multi').classList.toggle('active', state.multi);
+    $('multi').setAttribute('aria-pressed', String(state.multi));
+    $('multi').textContent = state.multi ? '退出拼图' : '多选拼图';
+    $('composer').hidden = !state.multi;
+    autoPickBtn.style.display = state.multi ? 'none' : '';
+    setPicking(state.multi);
+    if (state.multi) {
+      try {
+        if (state.target?.isConnected && !slots.some(tile => tile?.el === state.target)) {
+          addTile(state.target);
+        }
+      } catch (err) {
+        updateComposition();
+        setStatus(err.message, 'warning');
+        return;
+      }
+      updateComposition();
+    } else {
+      state.target = slots.find(tile => tile?.el.isConnected)?.el || null;
+      syncActionButtons();
+      refreshPreview();
+      setStatus('已恢复单选，重新进入拼图可继续编辑。');
+    }
+  };
+
+  $('layouts').onclick = event => {
+    const next = event.target.dataset.mode;
+    if (!next || next === mode || state.busy) return;
+    mode = next;
+    updateComposition();
+  };
+  gridSize.onchange = () => {
+    const previous = size;
+    size = Number(gridSize.value);
+    const resized = Array(size * size).fill(null);
+    const overflow = [];
+    slots.forEach((el, index) => {
+      if (!el) return;
+      const row = Math.floor(index / previous);
+      const col = index % previous;
+      if (row < size && col < size) resized[row * size + col] = el;
+      else overflow.push(el);
+    });
+    for (const el of overflow) resized[resized.indexOf(null)] = el;
+    slots = resized;
+    updateComposition();
+  };
+  $('clear-all').onclick = () => {
+    slots = [];
+    size = 2;
+    setPicking(true);
+    updateComposition();
+  };
+
   // --- Preview & Metadata ---
   function updateMetaDisplay() {
     if (!state.target || !state.target.isConnected) {
@@ -2340,7 +2615,11 @@
   }
 
   async function refreshPreview() {
+    const seq = ++state.previewSeq;
     if (!state.target || !state.target.isConnected) {
+      if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+      state.previewUrl = null;
+      previewImg.removeAttribute('src');
       previewWrap.classList.remove('visible');
       syncActionButtons();
       return;
@@ -2348,10 +2627,9 @@
     previewWrap.classList.add('visible');
     updateMetaDisplay();
 
-    const seq = ++state.previewSeq;
     try {
       const { w, h } = measureTarget(state.target);
-      const previewScale = Math.min(1.5, Math.max(0.5, 420 / Math.max(w, h, 1)));
+      const previewScale = Math.min(1.5, Math.max(state.multi ? 0 : 0.5, 420 / Math.max(w, h, 1)));
       const previewMime = state.format === 'jpg' ? 'image/jpeg' : 'image/png';
       const { blob } = await renderToRasterBlob(state.target, {
         scale: previewScale,
@@ -2461,6 +2739,10 @@
     if (state.busy) return;
     const next = !state.picking;
     setPicking(next);
+    if (state.multi) {
+      setStatus(next ? '继续点选添加，点击缩略图上的 × 删除。' : '已结束点选，可拖动排列。', 'info');
+      return;
+    }
     setStatus(
       next ? '移动鼠标高亮图表并点击选中，按 Esc 取消。' : '已取消选择。',
       next ? 'info' : 'idle'
@@ -2738,15 +3020,19 @@
       e.preventDefault();
       e.stopImmediatePropagation();
 
-      const hit = state.hovered && state.hovered.isConnected
+      const hit = state.scopeAdjusted && state.hovered?.isConnected
         ? state.hovered
         : unwrapCandidate(findCandidateFromEvent(e)).target;
       if (!hit) {
         setStatus('未点中图表或卡片区域，请重新点选或按 Esc 取消。', 'warning');
         return;
       }
-      setPicking(false);
-      selectTarget(hit);
+      if (state.multi) {
+        appendPickedTile(hit);
+      } else {
+        setPicking(false);
+        selectTarget(hit);
+      }
     },
     true
   );
@@ -2758,7 +3044,7 @@
       if (e.key === 'Escape') {
         e.preventDefault();
         setPicking(false);
-        setStatus('已取消选择。', 'idle');
+        setStatus(state.multi ? '已结束点选，保留当前拼图。' : '已取消选择。', 'idle');
         return;
       }
       if (e.key === 'ArrowUp' && state.hovered) {
